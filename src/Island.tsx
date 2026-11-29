@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { motion } from "motion/react";
 import { call, on } from "./bridge";
 import { hitRect, NO_HIT, SIZE, TOP, type Mode } from "./layout";
-import { appLabel, Art, Controls, Equalizer, PauseGlyph, Progress } from "./parts";
-import { useMedia } from "./useMedia";
+import { appLabel, Art, Controls, Equalizer, LyricsBlock, PauseGlyph, Progress } from "./parts";
+import { useLyricIndex, useLyrics } from "./useLyrics";
+import { useMedia, type MediaApi } from "./useMedia";
 
 const SPRING = { type: "spring", stiffness: 420, damping: 34, mass: 0.8 } as const;
 /** How long the pill pops open on a new track or play/pause change. */
@@ -14,7 +15,8 @@ const PAUSE_LINGER_MS = 6000;
 const LEAVE_DELAY_MS = 220;
 
 export default function Island() {
-  const { state, receivedAt, toggle, next, prev, seek } = useMedia();
+  const media = useMedia();
+  const { state, receivedAt, toggle, next, prev, seek } = media;
   const [hover, setHover] = useState(false);
   const [peek, setPeek] = useState(false);
   const [idle, setIdle] = useState(false);
@@ -31,7 +33,15 @@ export default function Island() {
   useEffect(() => on<boolean>("island://over", setOver), [setOver]);
 
   const { active } = state;
-  const trackKey = `${state.app}|${state.title}|${state.artist}`;
+  const peekKey = `${state.app}|${state.title}|${state.artist}`;
+
+  const lyrics = useLyrics(state.trackKey);
+  const lyricIdx = useLyricIndex(lyrics, state, receivedAt);
+  const hasLyrics = lyrics !== null;
+  const lines = lyrics?.lines ?? [];
+  const curLyric = lyricIdx >= 0 ? lines[lyricIdx]?.text ?? "" : "";
+  const prevLyric = lyricIdx > 0 ? lines[lyricIdx - 1]?.text ?? "" : "";
+  const nextLyric = lines[lyricIdx + 1]?.text ?? "";
 
   // Pop open briefly on a new track or when play/pause flips.
   useEffect(() => {
@@ -39,7 +49,7 @@ export default function Island() {
     setPeek(true);
     const t = window.setTimeout(() => setPeek(false), PEEK_MS);
     return () => window.clearTimeout(t);
-  }, [active, trackKey, state.playing]);
+  }, [active, peekKey, state.playing]);
 
   // Tuck away after lingering paused.
   useEffect(() => {
@@ -54,7 +64,9 @@ export default function Island() {
   const mode: Mode = !active
     ? "hidden"
     : hover
-      ? "expanded"
+      ? hasLyrics
+        ? "lyrics"
+        : "expanded"
       : peek
         ? "peek"
         : idle
@@ -70,6 +82,7 @@ export default function Island() {
   const hidden = mode === "hidden";
 
   const status = state.playing ? <Equalizer playing /> : <PauseGlyph />;
+  const controls = { toggle, next, prev, seek };
 
   return (
     <div className="stage" style={{ paddingTop: TOP }} onContextMenu={(e) => e.preventDefault()}>
@@ -99,28 +112,57 @@ export default function Island() {
             <Art src={state.art} size={46} radius={14} />
             <div className="meta">
               <div className="title">{state.title || "Unknown title"}</div>
-              <div className="artist">{state.artist || appLabel(state.app)}</div>
+              {curLyric ? (
+                <div className="artist lyric">{curLyric}</div>
+              ) : (
+                <div className="artist">{state.artist || appLabel(state.app)}</div>
+              )}
             </div>
             {status}
           </div>
         </Layer>
 
         <Layer show={mode === "expanded"} w={SIZE.expanded.w} h={SIZE.expanded.h}>
-          <div className="exp">
-            <div className="exp-top">
-              <Art src={state.art} size={64} radius={14} />
-              <div className="meta">
-                <div className="title big">{state.title || "Unknown title"}</div>
-                <div className="artist">{state.artist || state.album || "Unknown artist"}</div>
-                <div className="app">{appLabel(state.app)}</div>
-              </div>
-              <Equalizer playing={state.playing} />
-            </div>
-            <Progress state={state} receivedAt={receivedAt} running={mode === "expanded"} onSeek={seek} />
-            <Controls playing={state.playing} onPrev={prev} onToggle={toggle} onNext={next} />
-          </div>
+          <Expanded media={media} controls={controls} running={mode === "expanded"} />
+        </Layer>
+
+        <Layer show={mode === "lyrics"} w={SIZE.lyrics.w} h={SIZE.lyrics.h}>
+          <Expanded
+            media={media}
+            controls={controls}
+            running={mode === "lyrics"}
+            lyrics={<LyricsBlock idx={lyricIdx} prev={prevLyric} cur={curLyric} next={nextLyric} />}
+          />
         </Layer>
       </motion.div>
+    </div>
+  );
+}
+
+interface ExpandedProps {
+  media: MediaApi;
+  controls: Pick<MediaApi, "toggle" | "next" | "prev" | "seek">;
+  running: boolean;
+  /** Lyric lines, shown between the track info and the progress bar. */
+  lyrics?: ReactNode;
+}
+
+function Expanded({ media, controls, running, lyrics }: ExpandedProps) {
+  const { state, receivedAt } = media;
+  return (
+    <div className="exp">
+      <div className="exp-top">
+        <Art src={state.art} size={64} radius={14} />
+        <div className="meta">
+          <div className="title big">{state.title || "Unknown title"}</div>
+          <div className="artist">{state.artist || state.album || "Unknown artist"}</div>
+          <div className="app">{appLabel(state.app)}</div>
+        </div>
+        <Equalizer playing={state.playing} />
+      </div>
+      {lyrics}
+      <Progress state={state} receivedAt={receivedAt} running={running} onSeek={controls.seek} />
+      <Controls playing={state.playing} onPrev={controls.prev} onToggle={controls.toggle} onNext={controls.next} />
     </div>
   );
 }

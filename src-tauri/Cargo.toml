@@ -17,6 +17,8 @@ tauri = { version = "2", features = ["tray-icon", "image-png", "image-ico"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
+# HTTPS for the lyrics lookup (std has no TLS). rustls, so no OpenSSL on Windows.
+ureq = "3"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = [
@@ -34,5 +36,4 @@ windows = { version = "0.61", features = [
 opt-level = "s"
 lto = true
 codegen-units = 1
-panic = "abort"
 strip = true

@@ -41,8 +41,6 @@ body {
 
 .pill {
   position: relative;
-  display: grid;
-  place-items: center;
   overflow: hidden;
   background: #000;
   box-shadow:
@@ -51,8 +49,13 @@ body {
   will-change: width, height, transform;
 }
 
+/* Every layer has an explicit size and sits in the middle of the pill, whatever the
+   pill's current size is. (A shared grid cell would be as tall as the tallest layer,
+   pushing the small views out of the clipped area.) */
 .layer {
-  grid-area: 1 / 1;
+  position: absolute;
+  inset: 0;
+  margin: auto;
   display: flex;
   align-items: center;
 }
@@ -163,6 +166,39 @@ body {
   display: flex;
   align-items: center;
   gap: 14px;
+}
+
+.lyrics {
+  height: 84px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  text-align: center;
+}
+.ly {
+  min-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ly.dim {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.38);
+}
+.ly.cur {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 19px;
+  /* Long lines wrap onto a second line (the block reserves room for two); beyond that, ellipsis. */
+  white-space: normal;
+  text-wrap: balance;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.artist.lyric {
+  color: var(--ink);
 }
 
 .progress {

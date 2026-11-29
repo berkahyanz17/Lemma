@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, W
 
 /// Logical size of the transparent canvas. Keep in sync with `CANVAS` in src/layout.ts.
 const CANVAS_W: f64 = 480.0;
-const CANVAS_H: f64 = 220.0;
+const CANVAS_H: f64 = 270.0;
 
 /// Cursor check interval: fast when the cursor is near the pill, slow when it
 /// is far away, slower still when there is nothing to hover (no media / hidden).

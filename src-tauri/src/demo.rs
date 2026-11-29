@@ -61,6 +61,7 @@ impl Reader {
             position_ms: self.position(),
             duration_ms: DURATION_MS,
             art: None,
+            ..Default::default()
         }
     }
 }

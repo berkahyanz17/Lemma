@@ -1,4 +1,5 @@
 import { useEffect, useRef, type MouseEvent } from "react";
+import { motion } from "motion/react";
 import type { MediaState } from "./types";
 
 export function fmt(ms: number): string {
@@ -32,6 +33,33 @@ export function Art({ src, size, radius }: { src: string | null; size: number; r
           <path d="M9 17.5V6.6l9-1.9v10.8a2.5 2.5 0 1 1-1.5-2.3V7.4L10.5 8.6v8.9A2.5 2.5 0 1 1 9 17.5Z" />
         </svg>
       )}
+    </div>
+  );
+}
+
+interface LyricsBlockProps {
+  /** Index of the current line; changes re-trigger the entrance animation. */
+  idx: number;
+  prev: string;
+  cur: string;
+  next: string;
+}
+
+/** Previous / current / next lyric line. An empty current line (instrumental gap) shows a note. */
+export function LyricsBlock({ idx, prev, cur, next }: LyricsBlockProps) {
+  return (
+    <div className="lyrics">
+      <div className="ly dim">{prev}</div>
+      <motion.div
+        key={idx}
+        className="ly cur"
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.18 }}
+      >
+        {cur || "♪"}
+      </motion.div>
+      <div className="ly dim">{next}</div>
     </div>
   );
 }

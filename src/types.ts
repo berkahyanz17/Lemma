@@ -10,6 +10,21 @@ export interface MediaState {
   durationMs: number;
   /** `data:` URL of the cover art, if the source app provides one. */
   art: string | null;
+  /** Identifies the track; lyrics carry the same key. */
+  trackKey: string;
+}
+
+/** One timed lyric line. `t` is ms from the start of the track. */
+export interface LyricLine {
+  t: number;
+  text: string;
+}
+
+export interface Lyrics {
+  key: string;
+  lines: LyricLine[];
+  /** Positive delays the lyrics, negative shows them earlier. */
+  offsetMs: number;
 }
 
 export const EMPTY_STATE: MediaState = {
@@ -22,4 +37,5 @@ export const EMPTY_STATE: MediaState = {
   positionMs: 0,
   durationMs: 0,
   art: null,
+  trackKey: "",
 };

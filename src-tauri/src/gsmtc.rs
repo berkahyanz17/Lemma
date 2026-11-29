@@ -120,6 +120,7 @@ impl Reader {
             position_ms,
             duration_ms,
             art: self.art.clone(),
+            ..Default::default()
         }
     }
 

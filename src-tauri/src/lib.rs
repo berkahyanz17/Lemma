@@ -1,6 +1,10 @@
+mod crash;
+mod lrc;
+mod lyrics;
 mod media;
 mod model;
 mod overlay;
+mod paths;
 mod vlc;
 
 #[cfg(not(windows))]
@@ -12,6 +16,7 @@ mod win32;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    crash::install();
     tauri::Builder::default()
         .setup(|app| {
             media::start(app.handle());
@@ -24,6 +29,8 @@ pub fn run() {
             media::media_next,
             media::media_prev,
             media::media_seek,
+            lyrics::get_lyrics,
+            crash::log_ui_error,
             overlay::set_hit_rect,
         ])
         .run(tauri::generate_context!())

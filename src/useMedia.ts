@@ -24,7 +24,13 @@ const DEMO_STATE: MediaState = {
   positionMs: 38_000,
   durationMs: 214_000,
   art: DEMO_ART,
+  trackKey: "demo",
 };
+
+const swapDemoTrack = (s: MediaState): Partial<MediaState> =>
+  s.trackKey === "demo"
+    ? { trackKey: "demo2", title: "No Lyrics Here", positionMs: 0 }
+    : { trackKey: "demo", title: DEMO_STATE.title, positionMs: 38_000 };
 
 export interface MediaApi {
   state: MediaState;
@@ -71,8 +77,9 @@ export function useMedia(): MediaApi {
       state,
       receivedAt,
       toggle: () => (inTauri ? void call("media_toggle") : demo((s, now) => ({ playing: !s.playing, positionMs: now }))),
-      next: () => (inTauri ? void call("media_next") : demo(() => ({ positionMs: 0 }))),
-      prev: () => (inTauri ? void call("media_prev") : demo(() => ({ positionMs: 0 }))),
+      // Browser demo: alternate between a track with lyrics and one without.
+      next: () => (inTauri ? void call("media_next") : demo(swapDemoTrack)),
+      prev: () => (inTauri ? void call("media_prev") : demo(swapDemoTrack)),
       seek: (positionMs) =>
         inTauri ? void call("media_seek", { positionMs }) : demo(() => ({ positionMs })),
     };

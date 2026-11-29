@@ -16,7 +16,7 @@
         "label": "main",
         "title": "Island",
         "width": 480,
-        "height": 220,
+        "height": 270,
         "resizable": false,
         "decorations": false,
         "transparent": true,

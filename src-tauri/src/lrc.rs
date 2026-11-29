@@ -1,0 +1,1217 @@
+//! Synced lyrics: LRC parsing, LRCLIB lookup and on-disk storage.
+//!
+//! Pure logic with no Tauri types, so it is unit-tested against a mock server.
+//!
+//! Lookup order for a track:
+//!   1. a `.lrc` next to the music file (VLC only: the only source with a file path)
+//!   2. Island's cache folder, `%APPDATA%\island\lyrics`
+//!   3. LRCLIB; a hit is saved next to the music file, or into the cache if that fails
+//!
+//! Every lookup is written to `%APPDATA%\island\lyrics.log`, including why it failed.
+
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde::Serialize;
+use serde_json::Value;
+
+pub const API: &str = "https://lrclib.net/api";
+
+const USER_AGENT: &str = concat!("Island/", env!("CARGO_PKG_VERSION"), " (local media overlay)");
+const TIMEOUT: Duration = Duration::from_secs(6);
+const MAX_LRC_BYTES: u64 = 512 * 1024;
+const MAX_LOG_BYTES: u64 = 256 * 1024;
+/// A search result only counts if its length is within this many seconds of the track's.
+const DURATION_SLACK_S: f64 = 3.0;
+const AUDIO_EXTS: &[&str] = &[
+    "mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "aiff", "ape", "mka",
+];
+
+/// Words that mark a bracketed group as upload noise: "(Official Lyric Video)", "[320 kbps]".
+const JUNK_WORDS: &[&str] = &[
+    "official", "lyric", "lyrics", "lirik", "audio", "video", "kbps", "visualizer", "mv", "hd", "hq",
+];
+/// Trailing phrases that are upload noise when they are not in brackets.
+const JUNK_SUFFIXES: &[&str] = &[
+    "official lyric video",
+    "official lyrics video",
+    "official music video",
+    "official audio",
+    "official video",
+    "lyric video",
+    "lyrics video",
+    "lirik video",
+    "lyrics",
+];
+
+/// One timed lyric line. `t` is milliseconds from the start of the track.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Line {
+    pub t: u64,
+    pub text: String,
+}
+
+/// What to look up. `key` identifies the track (it is echoed back to the UI).
+#[derive(Clone, Debug, Default)]
+pub struct Query {
+    pub key: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub duration_s: u64,
+    /// Local music file, when the source player gives us one.
+    pub file: Option<PathBuf>,
+}
+
+// --- settings ----------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug)]
+pub struct Settings {
+    pub enabled: bool,
+    /// Positive delays the lyrics, negative shows them earlier.
+    pub offset_ms: i64,
+}
+
+impl Settings {
+    /// Reads `lyrics` (bool) and `lyricsOffsetMs` (integer) from `config.json`.
+    pub fn load() -> Self {
+        let mut s = Settings {
+            enabled: true,
+            offset_ms: 0,
+        };
+        let text = crate::paths::app_dir()
+            .map(|d| d.join("config.json"))
+            .and_then(|p| fs::read_to_string(p).ok());
+        if let Some(v) = text.and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+            if let Some(b) = v.get("lyrics").and_then(Value::as_bool) {
+                s.enabled = b;
+            }
+            if let Some(o) = v.get("lyricsOffsetMs").and_then(Value::as_i64) {
+                s.offset_ms = o.clamp(-30_000, 30_000);
+            }
+        }
+        s
+    }
+}
+
+// --- LRC parsing -------------------------------------------------------------
+
+/// `mm:ss`, `mm:ss.x`, `mm:ss.xx` or `mm:ss.xxx` (also `,` before the fraction), in ms.
+fn parse_stamp(tag: &str) -> Option<u64> {
+    let (min, rest) = tag.split_once(':')?;
+    if min.is_empty() || !min.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let (sec, frac) = rest
+        .split_once(|c| c == '.' || c == ',')
+        .unwrap_or((rest, ""));
+    if sec.is_empty() || sec.len() > 2 || !sec.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if !frac.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let frac_ms: u64 = match frac.len() {
+        0 => 0,
+        1 => frac.parse::<u64>().ok()? * 100,
+        2 => frac.parse::<u64>().ok()? * 10,
+        _ => frac[..3].parse().ok()?,
+    };
+    Some(min.parse::<u64>().ok()? * 60_000 + sec.parse::<u64>().ok()? * 1_000 + frac_ms)
+}
+
+/// Remove enhanced-LRC word timestamps like `<00:12.30>`.
+fn strip_word_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('<') {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 1..];
+        match after.find('>') {
+            Some(j) if parse_stamp(&after[..j]).is_some() => rest = &after[j + 1..],
+            _ => {
+                out.push('<');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out.trim().to_string()
+}
+
+/// Parse LRC text into time-sorted lines. Metadata tags (`[ar:..]`, `[ti:..]`) are
+/// ignored except `[offset:..]`. Lines with no text are kept: they mark instrumental
+/// gaps, where the UI should clear the previous line.
+pub fn parse_lrc(text: &str) -> Vec<Line> {
+    let text = text.trim_start_matches('\u{feff}');
+    let mut offset: i64 = 0;
+    let mut out: Vec<Line> = Vec::new();
+
+    for raw in text.lines() {
+        let mut rest = raw.trim();
+        let mut stamps: Vec<u64> = Vec::new();
+        while let Some(inner) = rest.strip_prefix('[') {
+            let Some(end) = inner.find(']') else { break };
+            let tag = &inner[..end];
+            if let Some(ms) = parse_stamp(tag) {
+                stamps.push(ms);
+            } else if stamps.is_empty() {
+                // header tag
+                if let Some(v) = tag.strip_prefix("offset:") {
+                    if let Ok(o) = v.trim().parse::<i64>() {
+                        offset = o;
+                    }
+                }
+            } else {
+                break; // "[Chorus]" after a timestamp is lyric text
+            }
+            rest = inner[end + 1..].trim_start();
+        }
+        if stamps.is_empty() {
+            continue;
+        }
+        let line = strip_word_tags(rest);
+        for t in stamps {
+            out.push(Line {
+                t,
+                text: line.clone(),
+            });
+        }
+    }
+
+    // Spec: a positive offset makes lines appear sooner.
+    for l in &mut out {
+        l.t = (l.t as i64 - offset).max(0) as u64;
+    }
+    out.sort_by_key(|l| l.t);
+    out
+}
+
+// --- turning a title into a lookup plan --------------------------------------
+
+fn strip_audio_ext(s: &str) -> &str {
+    match s.rsplit_once('.') {
+        Some((stem, ext)) if AUDIO_EXTS.iter().any(|e| ext.eq_ignore_ascii_case(e)) => stem,
+        _ => s,
+    }
+}
+
+fn has_junk_word(s: &str) -> bool {
+    s.split(|c: char| !c.is_alphanumeric())
+        .any(|w| JUNK_WORDS.contains(&w.to_lowercase().as_str()))
+}
+
+/// Drop trailing `| Lirik Lagu` style segments (the first segment is always kept).
+fn drop_junk_segments(s: &str) -> String {
+    let kept: Vec<&str> = s
+        .split(" | ")
+        .enumerate()
+        .filter(|(i, part)| *i == 0 || !has_junk_word(part))
+        .map(|(_, part)| part)
+        .collect();
+    kept.join(" | ")
+}
+
+/// Drop `(...)` / `[...]` groups that only describe the upload.
+fn drop_junk_groups(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find(|c: char| c == '(' || c == '[') {
+        out.push_str(&rest[..i]);
+        let open = &rest[i..];
+        let close = if open.starts_with('(') { ')' } else { ']' };
+        match open.find(close) {
+            Some(j) => {
+                if !has_junk_word(&open[1..j]) {
+                    out.push_str(&open[..=j]);
+                }
+                rest = &open[j + 1..];
+            }
+            None => {
+                out.push_str(open);
+                rest = "";
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Remove upload noise from a file name or title: "(Official Lyric Video)", "(320 kbps)",
+/// "| Lirik Lagu", a trailing "Official Audio" / "Lyrics", underscores (which downloaders
+/// put where `?` and `:` were), en/em dashes (made plain) and doubled spaces.
+pub fn clean(s: &str) -> String {
+    let text = drop_junk_segments(&drop_junk_groups(s))
+        .replace('_', " ")
+        .replace(|c| c == '–' || c == '—', "-");
+    let mut words: Vec<&str> = text.split_whitespace().collect();
+    'again: loop {
+        for suffix in JUNK_SUFFIXES {
+            let sw: Vec<&str> = suffix.split(' ').collect();
+            let n = sw.len();
+            if words.len() > n
+                && words[words.len() - n..]
+                    .iter()
+                    .zip(&sw)
+                    .all(|(a, b)| a.eq_ignore_ascii_case(b))
+            {
+                words.truncate(words.len() - n);
+                while words.last() == Some(&"-") {
+                    words.pop();
+                }
+                continue 'again;
+            }
+        }
+        break;
+    }
+    words.join(" ")
+}
+
+/// YouTube auto-channels are named "Artist - Topic".
+fn clean_artist(artist: &str) -> String {
+    let a = clean(artist);
+    match a.strip_suffix(" - Topic") {
+        Some(x) => x.trim().to_string(),
+        None => a,
+    }
+}
+
+/// How to look a track up.
+#[derive(Debug, PartialEq)]
+pub struct Plan {
+    /// Where this reading came from: "tags", "file name", "title tag" or "title".
+    pub source: &'static str,
+    /// "Artist - Title" as best we know it. Names the cache file.
+    pub name: String,
+    /// The artist came from the player's tags, so the artist/title split is trustworthy.
+    pub tagged: bool,
+    /// (title, artist) guesses for the exact lookup, most likely first.
+    pub pairs: Vec<(String, String)>,
+    /// Free-text query for the search endpoint (works whichever order the name is in).
+    pub free: String,
+}
+
+/// Build the plan. With tags it's simple. Without them the title is the file name, which
+/// can be "Artist - Title", "Title - Artist" or a bare title, so every reading is tried.
+pub fn plan(title: &str, artist: &str) -> Plan {
+    let t = clean(strip_audio_ext(title.trim()));
+    let a = clean_artist(artist);
+    if !a.is_empty() {
+        return Plan {
+            source: "tags",
+            name: format!("{a} - {t}"),
+            tagged: true,
+            free: format!("{a} {t}"),
+            pairs: vec![(t, a)],
+        };
+    }
+    let split = t
+        .split_once(" - ")
+        .map(|(x, y)| (x.trim().to_string(), y.trim().to_string()))
+        .filter(|(x, y)| !x.is_empty() && !y.is_empty());
+    match split {
+        Some((x, y)) => Plan {
+            source: "title",
+            name: t.clone(),
+            tagged: false,
+            free: format!("{x} {y}").replace(" - ", " "),
+            pairs: vec![(y.clone(), x.clone()), (x, y)],
+        },
+        None => Plan {
+            source: "title",
+            name: t.clone(),
+            tagged: false,
+            free: t,
+            pairs: vec![],
+        },
+    }
+}
+
+/// Uploader channels end up in the artist tag of YouTube rips ("Indolirik", "Lily del lyric").
+fn channel_like(artist: &str) -> bool {
+    let a = artist.to_lowercase();
+    ["lyric", "lirik", "official"].iter().any(|w| a.contains(w))
+}
+
+/// Order readings by how much they know: trustworthy tags, then readings that contain an
+/// artist and a title, then bare titles (which rely on the length check), and tags whose
+/// artist looks like an uploader channel last.
+fn rank(p: &Plan) -> u8 {
+    if p.tagged {
+        if p.pairs.first().is_some_and(|(_, artist)| channel_like(artist)) {
+            3
+        } else {
+            0
+        }
+    } else if !p.pairs.is_empty() {
+        1
+    } else {
+        2
+    }
+}
+
+/// Every reasonable reading of a track, best first: the tags, the file name (VLC only),
+/// and the title tag on its own (its text often holds "Artist - Title" while the artist
+/// tag holds the uploader). Duplicates are dropped.
+pub fn plans(title: &str, artist: &str, file: Option<&Path>) -> Vec<Plan> {
+    let mut all: Vec<Plan> = Vec::new();
+    let mut add = |mut p: Plan, source: &'static str| {
+        p.source = source;
+        if !p.free.is_empty() && !all.iter().any(|q| q.free.eq_ignore_ascii_case(&p.free)) {
+            all.push(p);
+        }
+    };
+    let by_tags = plan(title, artist);
+    let tagged = by_tags.tagged;
+    add(by_tags, if tagged { "tags" } else { "title" });
+    if let Some(stem) = file.and_then(Path::file_stem) {
+        add(plan(&stem.to_string_lossy(), ""), "file name");
+    }
+    if tagged {
+        add(plan(title, ""), "title tag");
+    }
+    all.sort_by_key(rank); // stable: ties keep the order above
+    all
+}
+
+// --- LRCLIB client -----------------------------------------------------------
+
+#[derive(Debug, PartialEq)]
+pub enum Fetch {
+    /// Raw LRC text.
+    Found(String),
+    /// The server answered and has no synced lyrics for this track.
+    NotFound,
+    /// Network or server trouble (with the reason). Worth retrying later.
+    Failed(String),
+}
+
+pub struct Api {
+    agent: ureq::Agent,
+    base: String,
+    /// What each request did, for the log. Drained by `take_steps`.
+    steps: RefCell<Vec<String>>,
+}
+
+impl Api {
+    pub fn new(base: &str) -> Self {
+        let config = ureq::Agent::config_builder()
+            .timeout_global(Some(TIMEOUT))
+            .user_agent(USER_AGENT)
+            .build();
+        Self {
+            agent: config.into(),
+            base: base.trim_end_matches('/').to_string(),
+            steps: RefCell::new(Vec::new()),
+        }
+    }
+
+    pub fn take_steps(&self) -> Vec<String> {
+        std::mem::take(&mut *self.steps.borrow_mut())
+    }
+
+    fn step(&self, msg: String) {
+        self.steps.borrow_mut().push(msg);
+    }
+
+    /// GET `{base}{path}` with query params. Ok(None) for 404, Err(reason) for anything else wrong.
+    fn get(&self, path: &str, params: &[(&str, String)]) -> Result<Option<Value>, String> {
+        let shown = params
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join("&");
+        let mut req = self.agent.get(format!("{}{}", self.base, path));
+        for (k, v) in params {
+            req = req.query(k, v);
+        }
+        let outcome = match req.call() {
+            Ok(mut resp) => resp
+                .body_mut()
+                .read_to_string()
+                .map_err(|e| format!("reading response: {e}"))
+                .and_then(|b| {
+                    serde_json::from_str::<Value>(&b)
+                        .map(Some)
+                        .map_err(|e| format!("bad JSON: {e}"))
+                }),
+            Err(ureq::Error::StatusCode(404)) => Ok(None),
+            Err(e) => Err(e.to_string()),
+        };
+        let summary = match &outcome {
+            Ok(None) => "404 not found".to_string(),
+            Ok(Some(Value::Array(a))) => format!("200, {} result(s)", a.len()),
+            Ok(Some(v)) => format!(
+                "200, synced lyrics: {}",
+                if synced_of(v).is_some() { "yes" } else { "no" }
+            ),
+            Err(e) => format!("FAILED: {e}"),
+        };
+        self.step(format!("GET {path}?{shown} -> {summary}"));
+        outcome
+    }
+
+    /// Exact lookup by title + artist (+ album).
+    fn exact(
+        &self,
+        title: &str,
+        artist: &str,
+        album: Option<&str>,
+        duration_s: u64,
+    ) -> Result<Option<String>, String> {
+        let mut p = vec![
+            ("track_name", title.to_string()),
+            ("artist_name", artist.to_string()),
+        ];
+        if let Some(a) = album {
+            p.push(("album_name", a.to_string()));
+        }
+        if duration_s > 0 {
+            p.push(("duration", duration_s.to_string()));
+        }
+        Ok(self.get("/get", &p)?.and_then(|v| synced_of(&v)))
+    }
+
+    fn search(&self, params: Vec<(&str, String)>, duration_s: u64) -> Result<Option<String>, String> {
+        Ok(match self.get("/search", &params)? {
+            Some(Value::Array(items)) => pick(&items, duration_s),
+            _ => None,
+        })
+    }
+
+    fn find(&self, plan: &Plan, album: &str, dur: u64) -> Result<Option<String>, String> {
+        if plan.tagged {
+            // Tags are reliable: exact lookups first, then fuzzier searches.
+            let (title, artist) = &plan.pairs[0];
+            if !album.is_empty() {
+                if let Some(s) = self.exact(title, artist, Some(album), dur)? {
+                    return Ok(Some(s));
+                }
+            }
+            if let Some(s) = self.exact(title, artist, None, dur)? {
+                return Ok(Some(s));
+            }
+            let by_fields = vec![("track_name", title.clone()), ("artist_name", artist.clone())];
+            if let Some(s) = self.search(by_fields, dur)? {
+                return Ok(Some(s));
+            }
+            return self.search(vec![("q", plan.free.clone())], dur);
+        }
+
+        // File name only: one free-text search covers either order, then try each reading.
+        if let Some(s) = self.search(vec![("q", plan.free.clone())], dur)? {
+            return Ok(Some(s));
+        }
+        for (title, artist) in &plan.pairs {
+            if let Some(s) = self.exact(title, artist, None, dur)? {
+                return Ok(Some(s));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Find synced lyrics for the plan.
+    pub fn fetch_synced(&self, plan: &Plan, album: &str, duration_s: u64) -> Fetch {
+        if plan.free.is_empty() {
+            return Fetch::NotFound;
+        }
+        if !plan.tagged && duration_s == 0 {
+            // Without an artist the track length is the only safeguard against a wrong song.
+            self.step("skipped: no artist tag and no track length, a title alone would match the wrong song".into());
+            return Fetch::NotFound;
+        }
+        match self.find(plan, album, duration_s) {
+            Ok(Some(text)) => Fetch::Found(text),
+            Ok(None) => Fetch::NotFound,
+            Err(e) => Fetch::Failed(e),
+        }
+    }
+
+    /// Try each reading in order until one finds lyrics. A network error stops the whole
+    /// attempt (the next reading would fail the same way).
+    pub fn fetch_any(&self, plans: &[Plan], album: &str, duration_s: u64) -> Fetch {
+        for (i, p) in plans.iter().enumerate() {
+            self.step(format!("reading {} of {}: {} {:?}", i + 1, plans.len(), p.source, p.name));
+            match self.fetch_synced(p, album, duration_s) {
+                Fetch::NotFound => {}
+                done => return done,
+            }
+        }
+        Fetch::NotFound
+    }
+}
+
+fn synced_of(v: &Value) -> Option<String> {
+    v.get("syncedLyrics")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_string)
+}
+
+/// Best search hit: has synced lyrics and, when we know the length, is within a few
+/// seconds of it. The closest length wins.
+fn pick(items: &[Value], duration_s: u64) -> Option<String> {
+    let want = duration_s as f64;
+    items
+        .iter()
+        .filter_map(|it| {
+            let lyrics = synced_of(it)?;
+            if duration_s == 0 {
+                return Some((0.0, lyrics));
+            }
+            let diff = (it.get("duration").and_then(Value::as_f64)? - want).abs();
+            (diff <= DURATION_SLACK_S).then_some((diff, lyrics))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, lyrics)| lyrics)
+}
+
+// --- resolving and storing ---------------------------------------------------
+
+pub struct Resolver {
+    api: Api,
+    cache_dir: Option<PathBuf>,
+    log: Option<PathBuf>,
+    /// Tracks the server definitively has nothing for, so each is asked about once per run.
+    misses: HashSet<String>,
+}
+
+impl Resolver {
+    pub fn new(api_base: &str, cache_dir: Option<PathBuf>) -> Self {
+        Self {
+            api: Api::new(api_base),
+            cache_dir,
+            log: None,
+            misses: HashSet::new(),
+        }
+    }
+
+    /// Write a line per lookup step to this file (see `note`).
+    pub fn with_log(mut self, path: Option<PathBuf>) -> Self {
+        self.log = path;
+        self
+    }
+
+    /// Append a line to the log, if one is configured.
+    pub fn note(&self, msg: impl AsRef<str>) {
+        if let Some(path) = &self.log {
+            append_log(path, msg.as_ref());
+        }
+    }
+
+    pub fn resolve(&mut self, q: &Query) -> Option<Vec<Line>> {
+        let plans = plans(&q.title, &q.artist, q.file.as_deref());
+        if plans.is_empty() {
+            return None;
+        }
+        self.note(format!(
+            "track: title={:?} artist={:?} album={:?} length={}s file={}",
+            q.title,
+            q.artist,
+            q.album,
+            q.duration_s,
+            q.file.as_deref().map_or("-".into(), |f| f.display().to_string()),
+        ));
+        self.note(format!(
+            "  readings to try: {}",
+            plans
+                .iter()
+                .map(|p| format!("{} {:?}", p.source, p.name))
+                .collect::<Vec<_>>()
+                .join(" | ")
+        ));
+
+        let beside = q.file.as_ref().map(|f| f.with_extension("lrc"));
+        let cached = self.cache_path(&plans[0].name);
+        for (path, what) in beside
+            .iter()
+            .map(|p| (p, ".lrc next to the file"))
+            .chain(cached.iter().map(|p| (p, "cached copy")))
+        {
+            if let Some(lines) = read_lrc(path) {
+                self.note(format!("  using the {what}: {}", path.display()));
+                return Some(lines);
+            }
+        }
+
+        if self.misses.contains(&q.key) {
+            self.note("  skipped: already looked up this run, nothing found");
+            return None;
+        }
+        let fetched = self.api.fetch_any(&plans, q.album.trim(), q.duration_s);
+        for step in self.api.take_steps() {
+            self.note(format!("  {step}"));
+        }
+        match fetched {
+            Fetch::Found(text) => {
+                let lines = parse_lrc(&text);
+                if lines.is_empty() {
+                    self.misses.insert(q.key.clone());
+                    self.note("  result: server returned lyrics that couldn't be parsed");
+                    return None;
+                }
+                let saved = save(beside.as_deref(), cached.as_deref(), &text);
+                self.note(format!("  result: FOUND, {} lines, {saved}", lines.len()));
+                Some(lines)
+            }
+            Fetch::NotFound => {
+                self.misses.insert(q.key.clone());
+                self.note("  result: not found (no synced lyrics on LRCLIB for this track)");
+                None
+            }
+            Fetch::Failed(why) => {
+                self.note(format!("  result: NETWORK/SERVER ERROR, will retry next time: {why}"));
+                None
+            }
+        }
+    }
+
+    fn cache_path(&self, name: &str) -> Option<PathBuf> {
+        let dir = self.cache_dir.as_ref()?;
+        Some(dir.join(format!("{}.lrc", sanitize(name))))
+    }
+}
+
+fn sanitize(s: &str) -> String {
+    let cleaned: String = s
+        .chars()
+        .map(|c| {
+            if c.is_control() || "<>:\"/\\|?*".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let trimmed: String = cleaned.trim().trim_end_matches('.').chars().take(120).collect();
+    if trimmed.is_empty() {
+        "untitled".to_string()
+    } else {
+        trimmed
+    }
+}
+
+fn read_lrc(path: &Path) -> Option<Vec<Line>> {
+    let meta = fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_LRC_BYTES {
+        return None;
+    }
+    let bytes = fs::read(path).ok()?;
+    let lines = parse_lrc(&String::from_utf8_lossy(&bytes));
+    (!lines.is_empty()).then_some(lines)
+}
+
+/// Create the file only if it doesn't exist: never overwrite a lyrics file the user made.
+fn write_new(path: &Path, text: &str) -> io::Result<()> {
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    f.write_all(text.as_bytes())
+}
+
+/// Save next to the music file; if that isn't possible (read-only folder, network
+/// share, removed drive) use the cache folder instead. Returns where it went, for the log.
+fn save(beside: Option<&Path>, cached: Option<&Path>, text: &str) -> String {
+    let mut note = String::new();
+    if let Some(p) = beside {
+        match write_new(p, text) {
+            Ok(()) => return format!("saved next to the music file: {}", p.display()),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                return format!("{} already exists, left untouched", p.display())
+            }
+            Err(e) => note = format!("couldn't write next to the file ({e}); "),
+        }
+    }
+    if let Some(p) = cached {
+        if let Some(dir) = p.parent() {
+            let _ = fs::create_dir_all(dir);
+        }
+        return match fs::write(p, text) {
+            Ok(()) => format!("{note}saved to the cache: {}", p.display()),
+            Err(e) => format!("{note}couldn't save to the cache either ({e})"),
+        };
+    }
+    format!("{note}not saved anywhere")
+}
+
+/// Append a line to the log, starting over when it gets big.
+fn append_log(path: &Path, text: &str) {
+    if let Some(dir) = path.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    if fs::metadata(path).map(|m| m.len() > MAX_LOG_BYTES).unwrap_or(false) {
+        let _ = fs::remove_file(path);
+    }
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(f, "{text}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+
+    // ---- parsing ----
+
+    #[test]
+    fn parses_stamps_fractions_and_multiple_stamps() {
+        let lrc = "[ar:Band]\n[ti:Song]\n[00:01.5]one\n[00:02.50][01:03.123]two\n[00:04]three\n";
+        let l = parse_lrc(lrc);
+        let got: Vec<(u64, &str)> = l.iter().map(|x| (x.t, x.text.as_str())).collect();
+        assert_eq!(
+            got,
+            vec![(1_500, "one"), (2_500, "two"), (4_000, "three"), (63_123, "two")]
+        );
+    }
+
+    #[test]
+    fn keeps_empty_lines_strips_word_tags_and_bom() {
+        let lrc = "\u{feff}[00:10.00]<00:10.00>he<00:10.40>llo\n[00:20.00]\n[00:30.00][Chorus] la\n";
+        let l = parse_lrc(lrc);
+        assert_eq!(l[0].text, "hello");
+        assert_eq!(l[1], Line { t: 20_000, text: String::new() });
+        assert_eq!(l[2].text, "[Chorus] la");
+    }
+
+    #[test]
+    fn applies_offset_tag_and_ignores_garbage() {
+        let l = parse_lrc("[offset:+500]\n[00:01.00]a\nnot a lyric line\n[xx:yy]b\n[00:00.20]early\n");
+        assert_eq!(l.len(), 2);
+        assert_eq!((l[0].t, l[0].text.as_str()), (0, "early")); // clamped at 0
+        assert_eq!((l[1].t, l[1].text.as_str()), (500, "a"));
+        assert!(parse_lrc("just words\nno stamps").is_empty());
+    }
+
+    // ---- cleaning and planning (names taken from a real library) ----
+
+    #[test]
+    fn cleans_upload_junk() {
+        let c = |s: &str| clean(strip_audio_ext(s));
+        assert_eq!(c("TULUS  Diri Official Lyric Video.mp3"), "TULUS Diri");
+        assert_eq!(c("Badut Pt.2_ Tak apa - Raavfy (Official Lyric Video) (320 kbps).mp3"), "Badut Pt.2 Tak apa - Raavfy");
+        assert_eq!(c("FUR - If You Know That I'm Lonely (Official Video) (320 kbps).mp3"), "FUR - If You Know That I'm Lonely");
+        assert_eq!(c("John Michael Howell - Happy Song [Official Music Video] (320 kbps).mp3"), "John Michael Howell - Happy Song");
+        assert_eq!(c("keshi - LIMBO (Lyric Video).mp3"), "keshi - LIMBO");
+        assert_eq!(c("Low Mana  Black Book Lyrics.mp3"), "Low Mana Black Book");
+        assert_eq!(c("Ruel - Face To Face Lyrics.mp3"), "Ruel - Face To Face");
+        assert_eq!(c("Kala Itu - Raavfy ( Lirik video ) (320 kbps).mp3"), "Kala Itu - Raavfy");
+    }
+
+    #[test]
+    fn cleans_the_junk_seen_in_real_youtube_rip_tags() {
+        let c = |s: &str| clean(s);
+        assert_eq!(c("Bernadya - Apa Mungkin | Lirik Lagu"), "Bernadya - Apa Mungkin");
+        assert_eq!(c("A Piece Of You – Nathaniel Constantin (Lyrics)"), "A Piece Of You - Nathaniel Constantin");
+        assert_eq!(c("Angau by Fahimi (Delulu Version)"), "Angau by Fahimi (Delulu Version)");
+        assert_eq!(c("Song | Remix"), "Song | Remix"); // a pipe alone is not junk
+    }
+
+    #[test]
+    fn readings_are_ranked_and_deduplicated() {
+        let order = |t: &str, a: &str, f: Option<&str>| -> Vec<String> {
+            plans(t, a, f.map(Path::new)).iter().map(|p| format!("{}:{}", p.source, p.name)).collect()
+        };
+        // good tags first, then the file name
+        assert_eq!(
+            order("Song", "Band", Some("/m/My Song.mp3")),
+            vec!["tags:Band - Song", "file name:My Song", "title tag:Song"]
+        );
+        // uploader as artist: the artist hidden in the title tag wins, the junk tags go last
+        assert_eq!(
+            order("A Piece Of You – Nathaniel Constantin (Lyrics)", "Lily del lyric", Some("/m/A Piece of You.mp3")),
+            vec![
+                "title tag:A Piece Of You - Nathaniel Constantin",
+                "file name:A Piece of You",
+                "tags:Lily del lyric - A Piece Of You - Nathaniel Constantin",
+            ]
+        );
+        // untagged: VLC shows the file name as the title, so both readings are one
+        assert_eq!(order("blue.mp3", "", Some("/m/blue.mp3")), vec!["title:blue"]);
+        assert!(order("", "", None).is_empty());
+    }
+
+    #[test]
+    fn keeps_parts_of_a_title_that_matter() {
+        let c = |s: &str| clean(strip_audio_ext(s));
+        // featuring / version info is part of the track name on LRCLIB
+        assert_eq!(
+            c("Let Her Go (feat. Ed Sheeran) - Anniversary Edition - Passenger.mp3"),
+            "Let Her Go (feat. Ed Sheeran) - Anniversary Edition - Passenger"
+        );
+        assert_eq!(c("Mata Ke Hati (Acoustic Version).mp3"), "Mata Ke Hati (Acoustic Version)");
+        assert_eq!(c("夜に駆ける - YOASOBI.mp3"), "夜に駆ける - YOASOBI");
+        assert_eq!(c("Lyrics.mp3"), "Lyrics"); // never reduce a name to nothing
+        assert_eq!(c("Unclosed (bracket.mp3"), "Unclosed (bracket");
+    }
+
+    #[test]
+    fn plans_cover_every_naming_style() {
+        // tags win
+        let p = plan("Afterthought", "Joji");
+        assert!(p.tagged);
+        assert_eq!(p.pairs, vec![("Afterthought".to_string(), "Joji".to_string())]);
+        assert_eq!(p.name, "Joji - Afterthought");
+
+        // "Title - Artist" and "Artist - Title" both end up in the guesses
+        let p = plan("Afterthought - Joji.mp3", "");
+        assert!(!p.tagged);
+        assert_eq!(p.free, "Afterthought Joji");
+        assert_eq!(
+            p.pairs,
+            vec![("Joji".to_string(), "Afterthought".to_string()), ("Afterthought".to_string(), "Joji".to_string())]
+        );
+
+        // bare title
+        let p = plan("Best Part.mp3", "");
+        assert_eq!((p.free.as_str(), p.pairs.len()), ("Best Part", 0));
+
+        // junk is gone before anything is asked
+        assert_eq!(plan("TULUS  Diri Official Lyric Video.mp3", "").free, "TULUS Diri");
+    }
+
+    // ---- mock LRCLIB ----
+
+    /// First route whose pattern occurs in the request path answers; default is 404.
+    fn serve(routes: Vec<(&'static str, u16, String)>) -> (String, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let seen = log.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut s) = stream else { break };
+                let mut buf = [0u8; 4096];
+                let n = std::io::Read::read(&mut s, &mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let path = req
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("")
+                    .to_string();
+                seen.lock().unwrap().push(path.clone());
+                let (code, body) = routes
+                    .iter()
+                    .find(|(pat, _, _)| path.contains(pat))
+                    .map(|(_, c, b)| (*c, b.clone()))
+                    .unwrap_or((404, "{}".to_string()));
+                let reason = if code == 200 { "OK" } else { "Not Found" };
+                let reply = format!(
+                    "HTTP/1.1 {code} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(reply.as_bytes());
+            }
+        });
+        (format!("http://127.0.0.1:{port}/api"), log)
+    }
+
+    const SYNCED: &str = "[00:01.00]hello\n[00:05.00]world\n";
+
+    fn hit(duration: f64, synced: Option<&str>) -> Value {
+        serde_json::json!({ "duration": duration, "syncedLyrics": synced, "plainLyrics": "x" })
+    }
+
+    fn dead_base() -> String {
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        format!("http://127.0.0.1:{port}/api")
+    }
+
+    #[test]
+    fn exact_match_sends_the_right_query() {
+        let (base, log) = serve(vec![("/api/get", 200, hit(200.0, Some(SYNCED)).to_string())]);
+        let got = Api::new(&base).fetch_synced(&plan("Song", "Band"), "LP", 200);
+        assert_eq!(got, Fetch::Found(SYNCED.into()));
+        let req = log.lock().unwrap()[0].clone();
+        for part in ["track_name=Song", "artist_name=Band", "album_name=LP", "duration=200"] {
+            assert!(req.contains(part), "{req} should contain {part}");
+        }
+    }
+
+    #[test]
+    fn tagged_track_falls_back_to_search_and_picks_by_duration() {
+        let items = serde_json::json!([
+            hit(200.0, None),            // right length, no synced lyrics
+            hit(400.0, Some("[00:01.00]wrong version")),
+            hit(202.5, Some(SYNCED)),    // within slack
+        ]);
+        let (base, log) = serve(vec![("/api/search", 200, items.to_string())]);
+        let got = Api::new(&base).fetch_synced(&plan("Song", "Band"), "LP", 200);
+        assert_eq!(got, Fetch::Found(SYNCED.into()));
+        let paths = log.lock().unwrap().clone();
+        assert_eq!(paths.len(), 3); // get with album, get without, search
+        assert!(paths[0].contains("album_name") && !paths[1].contains("album_name"));
+        assert!(paths[2].contains("/api/search"));
+    }
+
+    #[test]
+    fn no_synced_lyrics_is_not_found_and_dead_server_is_failed() {
+        let (base, _) = serve(vec![
+            ("/api/get", 200, hit(200.0, None).to_string()),
+            ("/api/search", 200, serde_json::json!([hit(200.0, None)]).to_string()),
+        ]);
+        assert_eq!(Api::new(&base).fetch_synced(&plan("Song", "Band"), "", 200), Fetch::NotFound);
+        let dead = Api::new(&dead_base());
+        assert!(matches!(dead.fetch_synced(&plan("Song", "Band"), "", 200), Fetch::Failed(_)));
+        let steps = dead.take_steps();
+        assert!(steps[0].contains("FAILED"), "{steps:?}");
+    }
+
+    #[test]
+    fn bare_title_without_length_is_not_looked_up() {
+        let (base, log) = serve(vec![]);
+        assert_eq!(Api::new(&base).fetch_synced(&plan("blue.mp3", ""), "", 0), Fetch::NotFound);
+        assert!(log.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn title_artist_file_name_is_found_with_one_search() {
+        // "Afterthought - Joji.mp3": title first, artist second. One free-text search handles it.
+        let items = serde_json::json!([hit(150.0, Some("[00:01.00]wrong song")), hit(214.0, Some(SYNCED))]);
+        let (base, log) = serve(vec![("/api/search", 200, items.to_string())]);
+        let got = Api::new(&base).fetch_synced(&plan("Afterthought - Joji.mp3", ""), "", 214);
+        assert_eq!(got, Fetch::Found(SYNCED.into()));
+        let paths = log.lock().unwrap().clone();
+        assert_eq!(paths.len(), 1);
+        assert!(paths[0].contains("Afterthought") && paths[0].contains("Joji"), "{paths:?}");
+    }
+
+    #[test]
+    fn file_name_search_miss_tries_both_readings_of_the_name() {
+        let (base, log) = serve(vec![
+            ("/api/search", 200, "[]".into()),
+            ("track_name=Afterthought", 200, hit(214.0, Some(SYNCED)).to_string()), // 2nd reading is right
+            ("/api/get", 404, "{}".into()),
+        ]);
+        let got = Api::new(&base).fetch_synced(&plan("Afterthought - Joji.mp3", ""), "", 214);
+        assert_eq!(got, Fetch::Found(SYNCED.into()));
+        let paths = log.lock().unwrap().clone();
+        assert_eq!(paths.len(), 3); // search, get(title=Joji), get(title=Afterthought)
+        assert!(paths[1].contains("track_name=Joji") && paths[2].contains("track_name=Afterthought"));
+    }
+
+    #[test]
+    fn untagged_file_is_found_by_search_with_matching_length() {
+        let items = serde_json::json!([hit(214.0, Some(SYNCED))]);
+        let (base, log) = serve(vec![("/api/search", 200, items.to_string())]);
+        let got = Api::new(&base).fetch_synced(&plan("blue.mp3", ""), "", 214);
+        assert_eq!(got, Fetch::Found(SYNCED.into()));
+        let req = log.lock().unwrap()[0].clone();
+        assert!(req.contains("q=blue"));
+    }
+
+    // ---- resolving / storing ----
+
+    fn tmp(name: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let p = std::env::temp_dir().join(format!("island-test-{name}-{}-{nanos}", std::process::id()));
+        fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    fn query(file: Option<PathBuf>) -> Query {
+        Query {
+            key: "k".into(),
+            title: "Song".into(),
+            artist: "Band".into(),
+            album: "LP".into(),
+            duration_s: 200,
+            file,
+        }
+    }
+
+    #[test]
+    fn downloads_next_to_the_music_then_reuses_it_offline() {
+        let dir = tmp("beside");
+        let file = dir.join("My Song.mp3");
+        let (base, log) = serve(vec![("/api/get", 200, hit(200.0, Some(SYNCED)).to_string())]);
+
+        let mut r = Resolver::new(&base, Some(dir.join("cache")));
+        let lines = r.resolve(&query(Some(file.clone()))).expect("lyrics");
+        assert_eq!(lines.len(), 2);
+        assert_eq!(fs::read_to_string(dir.join("My Song.lrc")).unwrap(), SYNCED);
+        assert!(!dir.join("cache").exists(), "cache is only a fallback");
+        let requests = log.lock().unwrap().len();
+
+        // A fresh resolver (new run of the app) uses the saved file and makes no request.
+        let mut r2 = Resolver::new(&base, Some(dir.join("cache")));
+        assert_eq!(r2.resolve(&query(Some(file))).unwrap(), lines);
+        assert_eq!(log.lock().unwrap().len(), requests);
+    }
+
+    #[test]
+    fn untagged_track_is_saved_beside_the_file_via_search() {
+        let dir = tmp("untagged");
+        let file = dir.join("Afterthought - Joji.mp3");
+        let items = serde_json::json!([hit(214.0, Some(SYNCED))]);
+        let (base, _) = serve(vec![("/api/search", 200, items.to_string())]);
+
+        let q = Query {
+            key: "u".into(),
+            title: "Afterthought - Joji.mp3".into(), // what VLC shows for an untagged file
+            artist: String::new(),
+            album: String::new(),
+            duration_s: 214,
+            file: Some(file),
+        };
+        assert!(Resolver::new(&base, None).resolve(&q).is_some());
+        assert_eq!(fs::read_to_string(dir.join("Afterthought - Joji.lrc")).unwrap(), SYNCED);
+    }
+
+    fn rip_query(title: &str, artist: &str, secs: u64, file: PathBuf) -> Query {
+        Query {
+            key: "rip".into(),
+            title: title.into(),
+            artist: artist.into(),
+            album: title.into(), // rips put the video title in the album tag too
+            duration_s: secs,
+            file: Some(file),
+        }
+    }
+
+    #[test]
+    fn junk_tags_fall_back_to_the_file_name() {
+        // From a real log: artist tag "Indolirik" (the channel), title tag "... | Lirik Lagu".
+        let dir = tmp("junk-tags");
+        let file = dir.join("Apa Mungkin - Bernadya.mp3");
+        let hits = serde_json::json!([hit(237.0, Some(SYNCED))]);
+        let (base, log) = serve(vec![("q=Apa", 200, hits.to_string())]);
+
+        let q = rip_query("Bernadya - Apa Mungkin | Lirik Lagu", "Indolirik", 237, file);
+        assert!(Resolver::new(&base, None).resolve(&q).is_some());
+
+        let paths = log.lock().unwrap().clone();
+        assert_eq!(paths.len(), 1, "found by the first reading: {paths:?}");
+        assert!(paths.iter().all(|p| !p.contains("Indolirik")));
+        assert_eq!(fs::read_to_string(dir.join("Apa Mungkin - Bernadya.lrc")).unwrap(), SYNCED);
+    }
+
+    #[test]
+    fn uploader_as_artist_uses_the_artist_in_the_title_tag() {
+        // From a real log: file "A Piece of You.mp3" has no artist, the artist tag is the uploader.
+        let dir = tmp("uploader");
+        let hits = serde_json::json!([hit(236.0, Some(SYNCED))]);
+        let (base, log) = serve(vec![("Nathaniel", 200, hits.to_string())]);
+
+        let q = rip_query(
+            "A Piece Of You – Nathaniel Constantin (Lyrics)",
+            "Lily del lyric",
+            236,
+            dir.join("A Piece of You.mp3"),
+        );
+        assert!(Resolver::new(&base, None).resolve(&q).is_some());
+        let paths = log.lock().unwrap().clone();
+        assert_eq!(paths.len(), 1, "{paths:?}");
+        assert!(!paths[0].contains("Lily"));
+    }
+
+    #[test]
+    fn a_wrong_length_hit_is_never_accepted_from_any_reading() {
+        let dir = tmp("wrong-length");
+        let hits = serde_json::json!([hit(300.0, Some(SYNCED))]); // a different song with the same name
+        let (base, _) = serve(vec![("/api/search", 200, hits.to_string())]);
+        let q = rip_query("Best Part", "", 236, dir.join("Best Part.mp3"));
+        assert!(Resolver::new(&base, None).resolve(&q).is_none());
+        assert!(!dir.join("Best Part.lrc").exists());
+    }
+
+    #[test]
+    fn never_overwrites_an_existing_lrc() {
+        let dir = tmp("keep");
+        fs::write(dir.join("Other.lrc"), "[00:09.00]mine\n").unwrap();
+        let (base, log) = serve(vec![("/api/get", 200, hit(200.0, Some(SYNCED)).to_string())]);
+
+        let mut r = Resolver::new(&base, None);
+        let lines = r.resolve(&query(Some(dir.join("Other.mp3")))).unwrap();
+        assert_eq!(lines, vec![Line { t: 9_000, text: "mine".into() }]);
+        assert!(log.lock().unwrap().is_empty());
+        assert_eq!(fs::read_to_string(dir.join("Other.lrc")).unwrap(), "[00:09.00]mine\n");
+    }
+
+    #[test]
+    fn falls_back_to_the_cache_when_the_music_folder_is_not_writable() {
+        let dir = tmp("fallback");
+        let (base, _) = serve(vec![("/api/get", 200, hit(200.0, Some(SYNCED)).to_string())]);
+        let mut r = Resolver::new(&base, Some(dir.join("cache")));
+
+        // The folder doesn't exist, so creating the .lrc there fails.
+        let lines = r.resolve(&query(Some(dir.join("gone").join("x.mp3")))).unwrap();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(fs::read_to_string(dir.join("cache").join("Band - Song.lrc")).unwrap(), SYNCED);
+    }
+
+    #[test]
+    fn online_only_sources_use_the_cache() {
+        let dir = tmp("cache");
+        let (base, log) = serve(vec![("/api/get", 200, hit(200.0, Some(SYNCED)).to_string())]);
+        let mut r = Resolver::new(&base, Some(dir.join("cache")));
+        assert!(r.resolve(&query(None)).is_some());
+        assert!(dir.join("cache").join("Band - Song.lrc").exists());
+        let n = log.lock().unwrap().len();
+        assert!(Resolver::new(&base, Some(dir.join("cache"))).resolve(&query(None)).is_some());
+        assert_eq!(log.lock().unwrap().len(), n);
+    }
+
+    #[test]
+    fn remembers_misses_but_retries_after_network_failures() {
+        let (base, log) = serve(vec![]); // everything 404
+        let mut r = Resolver::new(&base, None);
+        assert!(r.resolve(&query(None)).is_none());
+        let n = log.lock().unwrap().len();
+        assert!(n > 0);
+        assert!(r.resolve(&query(None)).is_none());
+        assert_eq!(log.lock().unwrap().len(), n, "a miss is not asked about twice");
+
+        let mut offline = Resolver::new(&dead_base(), None);
+        assert!(offline.resolve(&query(None)).is_none());
+        assert!(offline.misses.is_empty(), "a network failure is not a miss");
+    }
+
+    #[test]
+    fn the_log_says_what_happened_and_why() {
+        let dir = tmp("log");
+        let log_path = dir.join("lyrics.log");
+        let (base, _) = serve(vec![("/api/get", 200, hit(200.0, Some(SYNCED)).to_string())]);
+
+        let mut ok = Resolver::new(&base, None).with_log(Some(log_path.clone()));
+        ok.resolve(&query(Some(dir.join("a.mp3")))).unwrap();
+        let mut miss = Resolver::new(&serve(vec![]).0, None).with_log(Some(log_path.clone()));
+        let mut q = query(None);
+        q.title = "Nothing".into();
+        assert!(miss.resolve(&q).is_none());
+        let mut offline = Resolver::new(&dead_base(), None).with_log(Some(log_path.clone()));
+        assert!(offline.resolve(&query(None)).is_none());
+
+        let text = fs::read_to_string(&log_path).unwrap();
+        for want in [
+            "track: title=\"Song\" artist=\"Band\"",
+            "readings to try: tags \"Band - Song\"",
+            "GET /get?track_name=Song&artist_name=Band&album_name=LP&duration=200 -> 200, synced lyrics: yes",
+            "result: FOUND, 2 lines, saved next to the music file",
+            "result: not found",
+            "result: NETWORK/SERVER ERROR",
+            "FAILED:",
+        ] {
+            assert!(text.contains(want), "log should contain {want:?}\n---\n{text}");
+        }
+    }
+
+    #[test]
+    fn cache_file_names_are_safe() {
+        assert_eq!(sanitize("AC/DC - Back: In Black?"), "AC_DC - Back_ In Black_");
+        assert_eq!(sanitize("..."), "untitled");
+        assert!(sanitize(&"x".repeat(500)).len() <= 120);
+    }
+}

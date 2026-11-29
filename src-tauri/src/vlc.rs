@@ -17,6 +17,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_millis(250);
 const IO_TIMEOUT: Duration = Duration::from_millis(1500);
 const MAX_BODY: usize = 8 * 1024 * 1024;
 const MAX_ART_TRIES: u32 = 10;
+const MAX_FILE_TRIES: u32 = 3;
 /// After a failed request (VLC closed, wrong password, ...) don't try again for
 /// this long. A refused connection can block for the whole connect timeout on
 /// Windows, which would otherwise stall the media thread on every poll.
@@ -71,10 +72,7 @@ impl Config {
 }
 
 fn config_path() -> Option<PathBuf> {
-    let base = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-    Some(base.join("island").join("config.json"))
+    Some(crate::paths::app_dir()?.join("config.json"))
 }
 
 pub struct Vlc {
@@ -82,6 +80,9 @@ pub struct Vlc {
     track_key: String,
     art: Option<String>,
     art_tries: u32,
+    /// Full path of the playing file, from the playlist (status.json only has the name).
+    file: Option<PathBuf>,
+    file_tries: u32,
     /// Set after a failed request; no requests are made before this instant.
     retry_at: Option<Instant>,
 }
@@ -93,6 +94,8 @@ impl Vlc {
             track_key: String::new(),
             art: None,
             art_tries: 0,
+            file: None,
+            file_tries: 0,
             retry_at: None,
         }
     }
@@ -116,10 +119,16 @@ impl Vlc {
             self.track_key = st.key.clone();
             self.art = None;
             self.art_tries = 0;
+            self.file = None;
+            self.file_tries = 0;
         }
         if self.art.is_none() && self.art_tries < MAX_ART_TRIES {
             self.art_tries += 1;
             self.art = self.fetch_art();
+        }
+        if self.file.is_none() && self.file_tries < MAX_FILE_TRIES {
+            self.file_tries += 1;
+            self.file = self.fetch_file(st.plid);
         }
 
         Some(MediaState {
@@ -132,6 +141,8 @@ impl Vlc {
             position_ms: st.position_ms,
             duration_ms: st.duration_ms,
             art: self.art.clone(),
+            track_key: String::new(),
+            file: self.file.clone(),
         })
     }
 
@@ -157,6 +168,79 @@ impl Vlc {
         };
         Some(format!("data:{mime};base64,{}", STANDARD.encode(&resp.body)))
     }
+
+    /// Local path of the playing item, if it is a local file (not a stream).
+    fn fetch_file(&self, plid: i64) -> Option<PathBuf> {
+        let resp = http_get(&self.cfg, "/requests/playlist.json")?;
+        if resp.status != 200 {
+            return None;
+        }
+        let json: Value = serde_json::from_slice(&resp.body).ok()?;
+        file_uri_to_path(&find_uri(&json, plid)?)
+    }
+}
+
+/// The playlist leaf with this id, else the one VLC flags as `current`.
+fn find_uri(root: &Value, plid: i64) -> Option<String> {
+    fn walk(v: &Value, plid: i64, flagged: &mut Option<String>) -> Option<String> {
+        if let Some(uri) = v.get("uri").and_then(Value::as_str) {
+            let id = v
+                .get("id")
+                .and_then(|i| i.as_str().and_then(|s| s.parse::<i64>().ok()).or_else(|| i.as_i64()));
+            if plid > 0 && id == Some(plid) {
+                return Some(uri.to_string());
+            }
+            if v.get("current").is_some() && flagged.is_none() {
+                *flagged = Some(uri.to_string());
+            }
+        }
+        v.get("children")
+            .and_then(Value::as_array)?
+            .iter()
+            .find_map(|c| walk(c, plid, flagged))
+    }
+    let mut flagged = None;
+    walk(root, plid, &mut flagged).or(flagged)
+}
+
+fn percent_decode(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            let hex = std::str::from_utf8(b.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// `file:///C:/Music/a%20b.mp3` -> `C:/Music/a b.mp3`; `file://server/share/x.mp3` -> `\\server\share\x.mp3`.
+/// Anything that isn't a local or network file (http streams, discs, ...) gives None.
+fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
+    let rest = uri.get(..7).filter(|p| p.eq_ignore_ascii_case("file://"))?;
+    let rest = &uri[rest.len()..];
+    let rest = percent_decode(rest)?;
+    if rest.contains('\0') {
+        return None;
+    }
+    let rest = rest.strip_prefix("localhost").unwrap_or(&rest);
+    let b = rest.as_bytes();
+    if b.len() >= 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' {
+        return Some(PathBuf::from(&rest[1..])); // /C:/dir/file
+    }
+    if rest.starts_with('/') {
+        return Some(PathBuf::from(rest)); // POSIX path
+    }
+    if rest.is_empty() {
+        return None;
+    }
+    Some(PathBuf::from(format!(r"\\{}", rest.replace('/', r"\")))) // server/share/file
 }
 
 struct Status {
@@ -167,6 +251,8 @@ struct Status {
     position_ms: u64,
     duration_ms: u64,
     key: String,
+    /// Playlist id of the playing item (`currentplid`), -1 if VLC didn't say.
+    plid: i64,
 }
 
 fn parse_status(v: &Value) -> Option<Status> {
@@ -191,6 +277,7 @@ fn parse_status(v: &Value) -> Option<Status> {
     let item = v.get("currentplid").and_then(Value::as_i64).unwrap_or(0);
 
     Some(Status {
+        plid: item,
         key: format!("{title}\u{1}{artist}\u{1}{album}\u{1}{item}"),
         title,
         artist,
@@ -324,6 +411,12 @@ mod tests {
     const STATUS: &str = r#"{"state":"playing","time":51,"length":213,"currentplid":5,
         "information":{"category":{"meta":{"title":"Song","artist":"Band","album":"LP","filename":"song.mp3"}}}}"#;
 
+    const PLAYLIST: &str = r#"{"name":"Playlist","type":"node","id":"1","children":[
+        {"name":"Playlist","type":"node","id":"2","children":[
+            {"type":"leaf","id":"4","uri":"file:///C:/Music/Other.mp3"},
+            {"type":"leaf","id":"5","uri":"file:///C:/Music/My%20Song.mp3","current":"current"}]},
+        {"name":"Media Library","type":"node","id":"3","children":[]}]}"#;
+
     /// Fake VLC: checks the Basic auth header, serves canned JSON and art, and
     /// records every request line.
     fn serve(password: &'static str, chunked: bool) -> (u16, Arc<Mutex<Vec<String>>>) {
@@ -343,6 +436,8 @@ mod tests {
                 let want = format!("Authorization: Basic {}", STANDARD.encode(format!(":{password}")));
                 let (code, ctype, body): (&str, &str, Vec<u8>) = if !req.contains(&want) {
                     ("401 Unauthorized", "text/plain", b"no".to_vec())
+                } else if line.contains("playlist.json") {
+                    ("200 OK", "application/json", PLAYLIST.as_bytes().to_vec())
                 } else if line.contains("/art") {
                     ("200 OK", "image/png", vec![1, 2, 3, 4])
                 } else {
@@ -391,6 +486,34 @@ mod tests {
         assert_eq!((s.position_ms, s.duration_ms), (51_000, 213_000));
         assert_eq!(s.app, "VLC");
         assert_eq!(s.art.as_deref(), Some("data:image/png;base64,AQIDBA=="));
+    }
+
+    #[test]
+    fn finds_the_playing_file_in_the_playlist() {
+        let (port, _) = serve("pw", false);
+        let s = Vlc::new(cfg(port, "pw")).read().expect("state");
+        assert_eq!(s.file, Some(PathBuf::from("C:/Music/My Song.mp3")));
+
+        let json: Value = serde_json::from_str(PLAYLIST).unwrap();
+        assert_eq!(find_uri(&json, 4).as_deref(), Some("file:///C:/Music/Other.mp3"));
+        // Unknown id: fall back to the item VLC marks as current.
+        assert_eq!(find_uri(&json, -1).as_deref(), Some("file:///C:/Music/My%20Song.mp3"));
+        assert_eq!(find_uri(&Value::Null, 5), None);
+    }
+
+    #[test]
+    fn converts_file_uris() {
+        let p = |u: &str| file_uri_to_path(u);
+        assert_eq!(p("file:///C:/Music/a%20b%26c.mp3"), Some(PathBuf::from("C:/Music/a b&c.mp3")));
+        assert_eq!(p("FILE:///d:/x.flac"), Some(PathBuf::from("d:/x.flac")));
+        assert_eq!(p("file:///C:/%E6%9D%B1%E4%BA%AC.mp3"), Some(PathBuf::from("C:/東京.mp3")));
+        assert_eq!(p("file://server/share/dir/x.mp3"), Some(PathBuf::from(r"\\server\share\dir\x.mp3")));
+        assert_eq!(p("file:///home/me/x.mp3"), Some(PathBuf::from("/home/me/x.mp3")));
+        assert_eq!(p("http://example.com/stream.mp3"), None);
+        assert_eq!(p("dvd:///dev/sr0"), None);
+        assert_eq!(p("file:///C:/bad%2"), None);
+        assert_eq!(p("file:///C:/nul%00.mp3"), None);
+        assert_eq!(p("file://"), None);
     }
 
     #[test]

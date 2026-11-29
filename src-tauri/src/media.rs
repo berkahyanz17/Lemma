@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::lrc::Query;
 use crate::model::{Cmd, MediaState};
 use crate::vlc::{Config as VlcConfig, Vlc};
 
@@ -39,10 +40,12 @@ pub fn start(app: &AppHandle) {
         state: Mutex::new(MediaState::default()),
     });
 
+    let lyrics_tx = crate::lyrics::start(app);
+
     let app = app.clone();
     std::thread::Builder::new()
         .name("media".into())
-        .spawn(move || run(app, rx))
+        .spawn(move || run(app, rx, lyrics_tx))
         .expect("failed to spawn media thread");
 }
 
@@ -93,11 +96,34 @@ impl Sources {
     }
 }
 
-fn run(app: AppHandle, rx: mpsc::Receiver<Cmd>) {
+/// Ask the lyrics worker about a track, once per track (and again if the local file
+/// path turns up a moment after the title does).
+fn request_lyrics(tx: &mpsc::Sender<Query>, s: &MediaState, last_id: &mut String) {
+    if !s.active || s.title.is_empty() {
+        return;
+    }
+    let file = s.file.as_ref().map(|p| p.to_string_lossy().into_owned());
+    let id = format!("{}\u{2}{}", s.track_key, file.as_deref().unwrap_or(""));
+    if *last_id == id {
+        return;
+    }
+    *last_id = id;
+    let _ = tx.send(Query {
+        key: s.track_key.clone(),
+        title: s.title.clone(),
+        artist: s.artist.clone(),
+        album: s.album.clone(),
+        duration_s: s.duration_ms / 1000,
+        file: s.file.clone(),
+    });
+}
+
+fn run(app: AppHandle, rx: mpsc::Receiver<Cmd>, lyrics_tx: Option<mpsc::Sender<Query>>) {
     // The system reader owns WinRT objects, so this is created and used on this thread only.
     let mut reader = Sources::new();
     let mut last = MediaState::default();
     let mut last_emit = Instant::now();
+    let mut last_lyrics_id = String::new();
 
     loop {
         match rx.recv_timeout(POLL) {
@@ -106,7 +132,11 @@ fn run(app: AppHandle, rx: mpsc::Receiver<Cmd>) {
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
 
-        let next = reader.read();
+        let mut next = reader.read();
+        next.track_key = next.compute_track_key();
+        if let Some(tx) = &lyrics_tx {
+            request_lyrics(tx, &next, &mut last_lyrics_id);
+        }
         if !changed(&last, &next, last_emit) {
             continue;
         }

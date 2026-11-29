@@ -1,10 +1,11 @@
 /** Size of the transparent overlay window. Keep in sync with CANVAS_W/H in src-tauri/src/overlay.rs. */
-export const CANVAS = { w: 480, h: 220 } as const;
+export const CANVAS = { w: 480, h: 270 } as const;
 
 /** Gap between the top of the screen and the pill. */
 export const TOP = 10;
 
-export type Mode = "hidden" | "compact" | "peek" | "expanded";
+/** "lyrics" is the expanded view with room for three lyric lines. */
+export type Mode = "hidden" | "compact" | "peek" | "expanded" | "lyrics";
 
 /** Pill dimensions per mode, in logical px. */
 export const SIZE: Record<Mode, { w: number; h: number; r: number }> = {
@@ -12,6 +13,7 @@ export const SIZE: Record<Mode, { w: number; h: number; r: number }> = {
   compact: { w: 190, h: 38, r: 19 },
   peek: { w: 340, h: 66, r: 33 },
   expanded: { w: 420, h: 172, r: 38 },
+  lyrics: { w: 420, h: 262, r: 38 },
 };
 
 export interface Rect {
