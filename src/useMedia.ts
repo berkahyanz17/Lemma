@@ -29,8 +29,8 @@ const DEMO_STATE: MediaState = {
 
 const swapDemoTrack = (s: MediaState): Partial<MediaState> =>
   s.trackKey === "demo"
-    ? { trackKey: "demo2", title: "No Lyrics Here", positionMs: 0 }
-    : { trackKey: "demo", title: DEMO_STATE.title, positionMs: 38_000 };
+    ? { trackKey: "demo2", title: "No Lyrics Here", positionMs: 0, art: null }
+    : { trackKey: "demo", title: DEMO_STATE.title, positionMs: 38_000, art: DEMO_ART };
 
 export interface MediaApi {
   state: MediaState;

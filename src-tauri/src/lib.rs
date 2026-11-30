@@ -1,3 +1,5 @@
+mod cover;
+mod coverwork;
 mod crash;
 mod lrc;
 mod lyrics;
@@ -30,6 +32,7 @@ pub fn run() {
             media::media_prev,
             media::media_seek,
             lyrics::get_lyrics,
+            coverwork::get_cover,
             crash::log_ui_error,
             overlay::set_hit_rect,
         ])

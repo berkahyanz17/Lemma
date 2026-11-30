@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { motion } from "motion/react";
 import { call, on } from "./bridge";
 import { hitRect, NO_HIT, SIZE, TOP, type Mode } from "./layout";
-import { appLabel, Art, Controls, Equalizer, LyricsBlock, PauseGlyph, Progress } from "./parts";
+import { appLabel, Art, Controls, type Toggles, Equalizer, LyricsBlock, PauseGlyph, Progress } from "./parts";
+import { usePersisted } from "./usePersisted";
+import { useCover } from "./useCover";
 import { useLyricIndex, useLyrics } from "./useLyrics";
 import { useMedia, type MediaApi } from "./useMedia";
 
@@ -20,6 +22,9 @@ export default function Island() {
   const [hover, setHover] = useState(false);
   const [peek, setPeek] = useState(false);
   const [idle, setIdle] = useState(false);
+  // Both are remembered between runs.
+  const [pinned, setPinned] = usePersisted("island.pinned", false);
+  const [showLyrics, setShowLyrics] = usePersisted("island.showLyrics", true);
   const leaveTimer = useRef<number | undefined>(undefined);
 
   const setOver = useCallback((over: boolean) => {
@@ -35,7 +40,13 @@ export default function Island() {
   const { active } = state;
   const peekKey = `${state.app}|${state.title}|${state.artist}`;
 
-  const lyrics = useLyrics(state.trackKey);
+  // The player's own cover wins; the web one fills in when it has none.
+  const webCover = useCover(state.trackKey);
+  const art = state.art ?? webCover;
+
+  const available = useLyrics(state.trackKey);
+  // Hidden lyrics behave as if there were none: no lyric block, no lyric line in the peek.
+  const lyrics = showLyrics ? available : null;
   const lyricIdx = useLyricIndex(lyrics, state, receivedAt);
   const hasLyrics = lyrics !== null;
   const lines = lyrics?.lines ?? [];
@@ -63,7 +74,7 @@ export default function Island() {
 
   const mode: Mode = !active
     ? "hidden"
-    : hover
+    : hover || pinned
       ? hasLyrics
         ? "lyrics"
         : "expanded"
@@ -83,6 +94,13 @@ export default function Island() {
 
   const status = state.playing ? <Equalizer playing /> : <PauseGlyph />;
   const controls = { toggle, next, prev, seek };
+  const toggles = {
+    pinned,
+    onPin: () => setPinned(!pinned),
+    // Only offered when this track has lyrics.
+    lyricsOn: available ? showLyrics : null,
+    onLyrics: () => setShowLyrics(!showLyrics),
+  };
 
   return (
     <div className="stage" style={{ paddingTop: TOP }} onContextMenu={(e) => e.preventDefault()}>
@@ -102,14 +120,14 @@ export default function Island() {
       >
         <Layer show={mode === "compact"} w={SIZE.compact.w} h={SIZE.compact.h}>
           <div className="row compact">
-            <Art src={state.art} size={24} radius={8} />
+            <Art src={art} size={24} radius={8} />
             {status}
           </div>
         </Layer>
 
         <Layer show={mode === "peek"} w={SIZE.peek.w} h={SIZE.peek.h}>
           <div className="row peek">
-            <Art src={state.art} size={46} radius={14} />
+            <Art src={art} size={46} radius={14} />
             <div className="meta">
               <div className="title">{state.title || "Unknown title"}</div>
               {curLyric ? (
@@ -123,7 +141,7 @@ export default function Island() {
         </Layer>
 
         <Layer show={mode === "expanded"} w={SIZE.expanded.w} h={SIZE.expanded.h}>
-          <Expanded media={media} controls={controls} running={mode === "expanded"} />
+          <Expanded media={media} controls={controls} running={mode === "expanded"} art={art} toggles={toggles} />
         </Layer>
 
         <Layer show={mode === "lyrics"} w={SIZE.lyrics.w} h={SIZE.lyrics.h}>
@@ -131,6 +149,8 @@ export default function Island() {
             media={media}
             controls={controls}
             running={mode === "lyrics"}
+            art={art}
+            toggles={toggles}
             lyrics={<LyricsBlock idx={lyricIdx} prev={prevLyric} cur={curLyric} next={nextLyric} />}
           />
         </Layer>
@@ -143,16 +163,19 @@ interface ExpandedProps {
   media: MediaApi;
   controls: Pick<MediaApi, "toggle" | "next" | "prev" | "seek">;
   running: boolean;
+  /** Cover to show: the player's own, else the one fetched from the web. */
+  art: string | null;
+  toggles: Toggles;
   /** Lyric lines, shown between the track info and the progress bar. */
   lyrics?: ReactNode;
 }
 
-function Expanded({ media, controls, running, lyrics }: ExpandedProps) {
+function Expanded({ media, controls, running, art, toggles, lyrics }: ExpandedProps) {
   const { state, receivedAt } = media;
   return (
     <div className="exp">
       <div className="exp-top">
-        <Art src={state.art} size={64} radius={14} />
+        <Art src={art} size={64} radius={14} />
         <div className="meta">
           <div className="title big">{state.title || "Unknown title"}</div>
           <div className="artist">{state.artist || state.album || "Unknown artist"}</div>
@@ -162,7 +185,13 @@ function Expanded({ media, controls, running, lyrics }: ExpandedProps) {
       </div>
       {lyrics}
       <Progress state={state} receivedAt={receivedAt} running={running} onSeek={controls.seek} />
-      <Controls playing={state.playing} onPrev={controls.prev} onToggle={controls.toggle} onNext={controls.next} />
+      <Controls
+        playing={state.playing}
+        onPrev={controls.prev}
+        onToggle={controls.toggle}
+        onNext={controls.next}
+        toggles={toggles}
+      />
     </div>
   );
 }

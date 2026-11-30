@@ -676,7 +676,7 @@ impl Resolver {
     }
 }
 
-fn sanitize(s: &str) -> String {
+pub(crate) fn sanitize(s: &str) -> String {
     let cleaned: String = s
         .chars()
         .map(|c| {
@@ -740,7 +740,7 @@ fn save(beside: Option<&Path>, cached: Option<&Path>, text: &str) -> String {
 }
 
 /// Append a line to the log, starting over when it gets big.
-fn append_log(path: &Path, text: &str) {
+pub(crate) fn append_log(path: &Path, text: &str) {
     if let Some(dir) = path.parent() {
         let _ = fs::create_dir_all(dir);
     }

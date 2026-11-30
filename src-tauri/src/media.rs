@@ -41,11 +41,12 @@ pub fn start(app: &AppHandle) {
     });
 
     let lyrics_tx = crate::lyrics::start(app);
+    let cover_tx = crate::coverwork::start(app);
 
     let app = app.clone();
     std::thread::Builder::new()
         .name("media".into())
-        .spawn(move || run(app, rx, lyrics_tx))
+        .spawn(move || run(app, rx, lyrics_tx, cover_tx))
         .expect("failed to spawn media thread");
 }
 
@@ -118,12 +119,52 @@ fn request_lyrics(tx: &mpsc::Sender<Query>, s: &MediaState, last_id: &mut String
     });
 }
 
-fn run(app: AppHandle, rx: mpsc::Receiver<Cmd>, lyrics_tx: Option<mpsc::Sender<Query>>) {
+/// The player had no cover for a track on this many polls in a row (about 1.2 s) before we go
+/// to the web, so an embedded cover that arrives a moment late (VLC) isn't duplicated.
+const COVER_PATIENCE_POLLS: u32 = 3;
+
+/// Ask the cover worker about a track whose player gives no art, once per track.
+fn request_cover(tx: &mpsc::Sender<Query>, s: &MediaState, last_id: &mut String, patience: &mut (String, u32)) {
+    if !s.active || s.title.is_empty() || s.art.is_some() {
+        *patience = (String::new(), 0);
+        return;
+    }
+    if patience.0 != s.track_key {
+        *patience = (s.track_key.clone(), 0);
+    }
+    patience.1 += 1;
+    if patience.1 < COVER_PATIENCE_POLLS {
+        return;
+    }
+    let file = s.file.as_ref().map(|p| p.to_string_lossy().into_owned());
+    let id = format!("{}\u{2}{}", s.track_key, file.as_deref().unwrap_or(""));
+    if *last_id == id {
+        return;
+    }
+    *last_id = id;
+    let _ = tx.send(Query {
+        key: s.track_key.clone(),
+        title: s.title.clone(),
+        artist: s.artist.clone(),
+        album: s.album.clone(),
+        duration_s: s.duration_ms / 1000,
+        file: s.file.clone(),
+    });
+}
+
+fn run(
+    app: AppHandle,
+    rx: mpsc::Receiver<Cmd>,
+    lyrics_tx: Option<mpsc::Sender<Query>>,
+    cover_tx: Option<mpsc::Sender<Query>>,
+) {
     // The system reader owns WinRT objects, so this is created and used on this thread only.
     let mut reader = Sources::new();
     let mut last = MediaState::default();
     let mut last_emit = Instant::now();
     let mut last_lyrics_id = String::new();
+    let mut last_cover_id = String::new();
+    let mut cover_patience = (String::new(), 0u32);
 
     loop {
         match rx.recv_timeout(POLL) {
@@ -136,6 +177,9 @@ fn run(app: AppHandle, rx: mpsc::Receiver<Cmd>, lyrics_tx: Option<mpsc::Sender<Q
         next.track_key = next.compute_track_key();
         if let Some(tx) = &lyrics_tx {
             request_lyrics(tx, &next, &mut last_lyrics_id);
+        }
+        if let Some(tx) = &cover_tx {
+            request_cover(tx, &next, &mut last_cover_id, &mut cover_patience);
         }
         if !changed(&last, &next, last_emit) {
             continue;

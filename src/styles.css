@@ -235,6 +235,7 @@ body {
 }
 
 .controls {
+  position: relative;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -263,6 +264,20 @@ body {
 .controls button:focus {
   outline: none;
 }
+.controls .side {
+  position: absolute;
+  top: 50%;
+  width: 30px;
+  height: 30px;
+  margin-top: -15px;
+  border-radius: 10px;
+  color: rgba(255, 255, 255, 0.4);
+}
+.controls .side.left { left: 0; }
+.controls .side.right { right: 0; }
+.controls .side.on { color: var(--accent); }
+.controls .side:hover { color: var(--ink); }
+.controls .side.on:hover { color: var(--accent); }
 .controls .main {
   width: 46px;
 }

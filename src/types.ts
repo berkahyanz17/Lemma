@@ -27,6 +27,13 @@ export interface Lyrics {
   offsetMs: number;
 }
 
+/** Cover art fetched from the web for a track whose player gave none. */
+export interface Cover {
+  key: string;
+  /** `data:` URL */
+  art: string;
+}
+
 export const EMPTY_STATE: MediaState = {
   active: false,
   title: "",

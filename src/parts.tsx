@@ -138,16 +138,39 @@ export function Progress({ state, receivedAt, running, onSeek }: ProgressProps) 
   );
 }
 
+export interface Toggles {
+  pinned: boolean;
+  onPin: () => void;
+  /** Whether lyrics are shown, or null when this track has none (no button then). */
+  lyricsOn: boolean | null;
+  onLyrics: () => void;
+}
+
 interface ControlsProps {
+  toggles?: Toggles;
   playing: boolean;
   onPrev: () => void;
   onToggle: () => void;
   onNext: () => void;
 }
 
-export function Controls({ playing, onPrev, onToggle, onNext }: ControlsProps) {
+export function Controls({ playing, onPrev, onToggle, onNext, toggles }: ControlsProps) {
   return (
     <div className="controls">
+      {toggles && (
+        <button
+          type="button"
+          className={toggles.pinned ? "side left on" : "side left"}
+          onClick={toggles.onPin}
+          aria-label={toggles.pinned ? "Unpin" : "Pin open"}
+          aria-pressed={toggles.pinned}
+          title={toggles.pinned ? "Unpin" : "Keep open"}
+        >
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden>
+            <path d="M14.5 3.5 20.5 9.5l-1.6 1.1-2.2-.4-3.4 3.4.5 3.6-1.3 1.3-3.2-3.2-4.6 4.6-1-1 4.6-4.6-3.2-3.2 1.3-1.3 3.6.5 3.4-3.4-.4-2.2Z" />
+          </svg>
+        </button>
+      )}
       <button type="button" onClick={onPrev} aria-label="Previous">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden>
           <path d="M6 5h2v14H6zM20 5.5v13a.6.6 0 0 1-.95.48L10.4 13a1 1 0 0 1 0-1.64l8.65-6.34A.6.6 0 0 1 20 5.5Z" />
@@ -170,6 +193,20 @@ export function Controls({ playing, onPrev, onToggle, onNext }: ControlsProps) {
           <path d="M16 5h2v14h-2zM4 5.5v13a.6.6 0 0 0 .95.48L13.6 13a1 1 0 0 0 0-1.64L4.95 5.02A.6.6 0 0 0 4 5.5Z" />
         </svg>
       </button>
+      {toggles && toggles.lyricsOn !== null && (
+        <button
+          type="button"
+          className={toggles.lyricsOn ? "side right on" : "side right"}
+          onClick={toggles.onLyrics}
+          aria-label={toggles.lyricsOn ? "Hide lyrics" : "Show lyrics"}
+          aria-pressed={toggles.lyricsOn}
+          title={toggles.lyricsOn ? "Hide lyrics" : "Show lyrics"}
+        >
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden>
+            <path d="M4 5h16v2H4zM4 9.5h16v2H4zM4 14h10v2H4zM4 18.5h7v2H4z" />
+          </svg>
+        </button>
+      )}
     </div>
   );
 }
