@@ -1,0 +1,283 @@
+//! User settings, kept in `%APPDATA%\island\config.json` next to the VLC keys.
+//! Tauri-free so it can be unit-tested. Changes made from the tray are applied live and
+//! written back, leaving every other key in the file (`vlcPort`, `vlcPassword`, ...) untouched.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use serde::Serialize;
+use serde_json::{json, Map, Value};
+
+const MAX_OFFSET_MS: i64 = 30_000;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Align {
+    Left,
+    #[default]
+    Center,
+    Right,
+}
+
+impl Align {
+    pub fn next(self) -> Self {
+        match self {
+            Align::Left => Align::Center,
+            Align::Center => Align::Right,
+            Align::Right => Align::Left,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Align::Left => "Left",
+            Align::Center => "Centre",
+            Align::Right => "Right",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Align::Left => "left",
+            Align::Center => "center",
+            Align::Right => "right",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Self> {
+        match s {
+            "left" => Some(Align::Left),
+            "center" | "centre" => Some(Align::Center),
+            "right" => Some(Align::Right),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Config {
+    pub lyrics: bool,
+    pub covers: bool,
+    /// Positive delays the lyrics, negative shows them earlier.
+    pub lyrics_offset_ms: i64,
+    /// Name of the monitor the island lives on; `None` is the primary one.
+    pub monitor: Option<String>,
+    pub align: Align,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            lyrics: true,
+            covers: true,
+            lyrics_offset_ms: 0,
+            monitor: None,
+            align: Align::Center,
+        }
+    }
+}
+
+impl Config {
+    pub fn from_json(v: &Value) -> Self {
+        let mut c = Config::default();
+        if let Some(b) = v.get("lyrics").and_then(Value::as_bool) {
+            c.lyrics = b;
+        }
+        if let Some(b) = v.get("covers").and_then(Value::as_bool) {
+            c.covers = b;
+        }
+        if let Some(o) = v.get("lyricsOffsetMs").and_then(Value::as_i64) {
+            c.lyrics_offset_ms = o.clamp(-MAX_OFFSET_MS, MAX_OFFSET_MS);
+        }
+        if let Some(m) = v.get("monitor").and_then(Value::as_str).filter(|m| !m.is_empty()) {
+            c.monitor = Some(m.to_string());
+        }
+        if let Some(a) = v.get("align").and_then(Value::as_str).and_then(Align::parse) {
+            c.align = a;
+        }
+        c
+    }
+
+    /// The keys this config owns, as written to the file. `monitor: null` removes the key.
+    fn patch(&self) -> Vec<(&'static str, Value)> {
+        vec![
+            ("lyrics", json!(self.lyrics)),
+            ("covers", json!(self.covers)),
+            ("lyricsOffsetMs", json!(self.lyrics_offset_ms)),
+            ("monitor", self.monitor.as_ref().map_or(Value::Null, |m| json!(m))),
+            ("align", json!(self.align.key())),
+        ]
+    }
+}
+
+/// Merge `patch` into the JSON object stored at `path` (creating it), keeping other keys.
+/// A `null` value deletes the key. Written to a temp file first so a crash can't truncate the config.
+pub fn save_patch(path: &Path, patch: &[(&str, Value)]) -> io::Result<()> {
+    let mut obj: Map<String, Value> = fs::read_to_string(path)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    for (k, v) in patch {
+        if v.is_null() {
+            obj.remove(*k);
+        } else {
+            obj.insert((*k).to_string(), v.clone());
+        }
+    }
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, serde_json::to_string_pretty(&Value::Object(obj))?)?;
+    fs::rename(&tmp, path)
+}
+
+/// Shared, live settings. Registered as Tauri state.
+pub struct Settings {
+    config: Mutex<Config>,
+    path: Option<PathBuf>,
+}
+
+impl Settings {
+    pub fn load() -> Self {
+        let path = crate::paths::app_dir().map(|d| d.join("config.json"));
+        Self::from_path(path)
+    }
+
+    pub fn from_path(path: Option<PathBuf>) -> Self {
+        let config = path
+            .as_ref()
+            .and_then(|p| fs::read_to_string(p).ok())
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .map(|v| Config::from_json(&v))
+            .unwrap_or_default();
+        Self {
+            config: Mutex::new(config),
+            path,
+        }
+    }
+
+    pub fn get(&self) -> Config {
+        self.config.lock().map(|c| c.clone()).unwrap_or_default()
+    }
+
+    /// Change the settings, save them, and return the new values. A failed save still applies
+    /// the change for this run.
+    pub fn update(&self, f: impl FnOnce(&mut Config)) -> Config {
+        let Ok(mut guard) = self.config.lock() else {
+            return Config::default();
+        };
+        f(&mut guard);
+        guard.lyrics_offset_ms = guard.lyrics_offset_ms.clamp(-MAX_OFFSET_MS, MAX_OFFSET_MS);
+        if let Some(path) = &self.path {
+            let _ = save_patch(path, &guard.patch());
+        }
+        guard.clone()
+    }
+}
+
+/// Next monitor in a cycle: `names` are the monitors in system order, `current` the saved name.
+/// Unknown or missing `current` counts as the first (primary) one. Returns the name to save.
+pub fn next_monitor(names: &[String], current: Option<&str>) -> Option<String> {
+    if names.len() < 2 {
+        return None;
+    }
+    let at = current.and_then(|c| names.iter().position(|n| n == c)).unwrap_or(0);
+    Some(names[(at + 1) % names.len()].clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("island-settings-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d.join("config.json")
+    }
+
+    #[test]
+    fn defaults_when_nothing_is_set() {
+        assert_eq!(Config::from_json(&json!({})), Config::default());
+    }
+
+    #[test]
+    fn reads_every_key_and_clamps_the_offset() {
+        let c = Config::from_json(&json!({
+            "lyrics": false, "covers": false, "lyricsOffsetMs": 999999,
+            "monitor": "\\\\.\\DISPLAY2", "align": "right"
+        }));
+        assert!(!c.lyrics && !c.covers);
+        assert_eq!(c.lyrics_offset_ms, 30_000);
+        assert_eq!(c.monitor.as_deref(), Some("\\\\.\\DISPLAY2"));
+        assert_eq!(c.align, Align::Right);
+    }
+
+    #[test]
+    fn ignores_wrong_types_and_empty_monitor() {
+        let c = Config::from_json(&json!({"lyrics": "yes", "monitor": "", "align": "diagonal", "lyricsOffsetMs": "x"}));
+        assert_eq!(c, Config::default());
+    }
+
+    #[test]
+    fn saving_keeps_the_vlc_keys_and_removes_a_cleared_monitor() {
+        let path = tmp("keep");
+        fs::write(&path, r#"{"vlcPort": 8080, "vlcPassword": "secret", "monitor": "OLD"}"#).unwrap();
+        let s = Settings::from_path(Some(path.clone()));
+        assert_eq!(s.get().monitor.as_deref(), Some("OLD"));
+        s.update(|c| {
+            c.monitor = None;
+            c.lyrics_offset_ms = -250;
+            c.align = Align::Left;
+        });
+        let v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(v["vlcPort"], 8080);
+        assert_eq!(v["vlcPassword"], "secret");
+        assert_eq!(v["lyricsOffsetMs"], -250);
+        assert_eq!(v["align"], "left");
+        assert!(v.get("monitor").is_none());
+        // and it round-trips
+        assert_eq!(Settings::from_path(Some(path)).get().lyrics_offset_ms, -250);
+    }
+
+    #[test]
+    fn creates_the_file_and_survives_garbage() {
+        let path = tmp("fresh");
+        let s = Settings::from_path(Some(path.clone()));
+        s.update(|c| c.covers = false);
+        assert!(path.exists());
+        fs::write(&path, "{ not json").unwrap();
+        let s = Settings::from_path(Some(path.clone()));
+        assert_eq!(s.get(), Config::default());
+        s.update(|c| c.lyrics = false);
+        assert!(serde_json::from_str::<Value>(&fs::read_to_string(&path).unwrap()).is_ok());
+    }
+
+    #[test]
+    fn offset_is_clamped_on_update() {
+        let s = Settings::from_path(None);
+        assert_eq!(s.update(|c| c.lyrics_offset_ms = 10_000_000).lyrics_offset_ms, 30_000);
+    }
+
+    #[test]
+    fn align_cycles_through_all_three() {
+        assert_eq!(Align::Center.next(), Align::Right);
+        assert_eq!(Align::Right.next(), Align::Left);
+        assert_eq!(Align::Left.next(), Align::Center);
+    }
+
+    #[test]
+    fn monitor_cycle() {
+        let names: Vec<String> = ["A", "B", "C"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(next_monitor(&names, None).as_deref(), Some("B"));
+        assert_eq!(next_monitor(&names, Some("B")).as_deref(), Some("C"));
+        assert_eq!(next_monitor(&names, Some("C")).as_deref(), Some("A"));
+        assert_eq!(next_monitor(&names, Some("gone")).as_deref(), Some("B"));
+        assert_eq!(next_monitor(&names[..1], None), None);
+    }
+}

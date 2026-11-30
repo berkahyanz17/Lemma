@@ -8,6 +8,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::lrc::Query;
 use crate::model::{Cmd, MediaState};
+use crate::settings::Settings;
 use crate::vlc::{Config as VlcConfig, Vlc};
 
 #[cfg(not(windows))]
@@ -155,8 +156,8 @@ fn request_cover(tx: &mpsc::Sender<Query>, s: &MediaState, last_id: &mut String,
 fn run(
     app: AppHandle,
     rx: mpsc::Receiver<Cmd>,
-    lyrics_tx: Option<mpsc::Sender<Query>>,
-    cover_tx: Option<mpsc::Sender<Query>>,
+    lyrics_tx: mpsc::Sender<Query>,
+    cover_tx: mpsc::Sender<Query>,
 ) {
     // The system reader owns WinRT objects, so this is created and used on this thread only.
     let mut reader = Sources::new();
@@ -175,11 +176,14 @@ fn run(
 
         let mut next = reader.read();
         next.track_key = next.compute_track_key();
-        if let Some(tx) = &lyrics_tx {
-            request_lyrics(tx, &next, &mut last_lyrics_id);
+        // Read live, so turning lyrics or covers on from the tray takes effect for the current
+        // track too (a skipped request isn't marked as made).
+        let wanted = app.state::<Settings>().get();
+        if wanted.lyrics {
+            request_lyrics(&lyrics_tx, &next, &mut last_lyrics_id);
         }
-        if let Some(tx) = &cover_tx {
-            request_cover(tx, &next, &mut last_cover_id, &mut cover_patience);
+        if wanted.covers {
+            request_cover(&cover_tx, &next, &mut last_cover_id, &mut cover_patience);
         }
         if !changed(&last, &next, last_emit) {
             continue;

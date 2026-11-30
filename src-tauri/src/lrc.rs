@@ -69,35 +69,6 @@ pub struct Query {
 
 // --- settings ----------------------------------------------------------------
 
-#[derive(Clone, Copy, Debug)]
-pub struct Settings {
-    pub enabled: bool,
-    /// Positive delays the lyrics, negative shows them earlier.
-    pub offset_ms: i64,
-}
-
-impl Settings {
-    /// Reads `lyrics` (bool) and `lyricsOffsetMs` (integer) from `config.json`.
-    pub fn load() -> Self {
-        let mut s = Settings {
-            enabled: true,
-            offset_ms: 0,
-        };
-        let text = crate::paths::app_dir()
-            .map(|d| d.join("config.json"))
-            .and_then(|p| fs::read_to_string(p).ok());
-        if let Some(v) = text.and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
-            if let Some(b) = v.get("lyrics").and_then(Value::as_bool) {
-                s.enabled = b;
-            }
-            if let Some(o) = v.get("lyricsOffsetMs").and_then(Value::as_i64) {
-                s.offset_ms = o.clamp(-30_000, 30_000);
-            }
-        }
-        s
-    }
-}
-
 // --- LRC parsing -------------------------------------------------------------
 
 /// `mm:ss`, `mm:ss.x`, `mm:ss.xx` or `mm:ss.xxx` (also `,` before the fraction), in ms.

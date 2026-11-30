@@ -168,6 +168,33 @@ body {
   gap: 14px;
 }
 
+.exp-side {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+.quit {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  margin: -4px -8px 0 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.35);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.quit:hover { color: var(--ink); background: rgba(255, 255, 255, 0.12); }
+.quit.armed { color: #ff6b6b; background: rgba(255, 107, 107, 0.16); }
+.quit:focus { outline: none; }
+
 .lyrics {
   height: 84px;
   display: flex;

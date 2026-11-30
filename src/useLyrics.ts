@@ -5,7 +5,6 @@ import type { LyricLine, Lyrics, MediaState } from "./types";
 // Made-up lines so the UI can be designed in a plain browser (`npm run dev`).
 const DEMO_LYRICS: Lyrics = {
   key: "demo",
-  offsetMs: 0,
   lines: [
     { t: 0, text: "" },
     { t: 30_000, text: "This is a demo line" },
@@ -60,7 +59,12 @@ export function indexAt(lines: LyricLine[], posMs: number): number {
  * next line is due, so an idle island costs nothing. Seeks and pauses arrive as a new
  * `state`/`receivedAt`, which re-runs the effect.
  */
-export function useLyricIndex(lyrics: Lyrics | null, state: MediaState, receivedAt: number): number {
+export function useLyricIndex(
+  lyrics: Lyrics | null,
+  state: MediaState,
+  receivedAt: number,
+  offsetMs: number,
+): number {
   // The index is stored together with the lyrics it was computed for, so a stale
   // index from the previous track can never be applied to the new one.
   const [tick, setTick] = useState<{ lyrics: Lyrics | null; idx: number }>({ lyrics: null, idx: -1 });
@@ -73,7 +77,7 @@ export function useLyricIndex(lyrics: Lyrics | null, state: MediaState, received
     let timer: number | undefined;
     const tick = () => {
       const elapsed = state.playing ? performance.now() - receivedAt : 0;
-      const pos = state.positionMs + elapsed - lyrics.offsetMs;
+      const pos = state.positionMs + elapsed - offsetMs;
       const i = indexAt(lyrics.lines, pos);
       setTick({ lyrics, idx: i });
       const next = lyrics.lines[i + 1];
@@ -83,7 +87,7 @@ export function useLyricIndex(lyrics: Lyrics | null, state: MediaState, received
     };
     tick();
     return () => window.clearTimeout(timer);
-  }, [lyrics, state.playing, state.positionMs, receivedAt]);
+  }, [lyrics, state.playing, state.positionMs, receivedAt, offsetMs]);
 
   return lyrics && tick.lyrics === lyrics && tick.idx < lyrics.lines.length ? tick.idx : -1;
 }

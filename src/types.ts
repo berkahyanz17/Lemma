@@ -23,8 +23,14 @@ export interface LyricLine {
 export interface Lyrics {
   key: string;
   lines: LyricLine[];
+}
+
+/** Live settings from the tray (config.json). */
+export interface Settings {
+  lyrics: boolean;
+  covers: boolean;
   /** Positive delays the lyrics, negative shows them earlier. */
-  offsetMs: number;
+  lyricsOffsetMs: number;
 }
 
 /** Cover art fetched from the web for a track whose player gave none. */

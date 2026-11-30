@@ -2,6 +2,10 @@
 
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_VOLUME_DOWN,
+    VK_VOLUME_UP,
+};
 use windows::Win32::UI::Shell::SHQueryUserNotificationState;
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetWindowLongPtrW, GetWindowRect, SetWindowLongPtrW, GWL_EXSTYLE,
@@ -45,6 +49,32 @@ pub fn fullscreen_app_running() -> bool {
             // QUNS_BUSY = 2, QUNS_RUNNING_D3D_FULL_SCREEN = 3, QUNS_PRESENTATION_MODE = 4
             Ok(state) => matches!(state.0, 2 | 3 | 4),
             Err(_) => false,
+        }
+    }
+}
+
+/// Press the system volume keys `steps` times (positive = up, negative = down; at most 5 per call).
+/// Windows applies its own step (2%) and shows its usual volume popup, same as a keyboard's volume keys.
+pub fn volume_keys(steps: i32) {
+    let key = VIRTUAL_KEY(if steps > 0 { VK_VOLUME_UP.0 } else { VK_VOLUME_DOWN.0 });
+    let one = |flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: key,
+                dwFlags: flags,
+                ..Default::default()
+            },
+        },
+    };
+    let mut events = Vec::new();
+    for _ in 0..steps.unsigned_abs().min(5) {
+        events.push(one(Default::default()));
+        events.push(one(KEYEVENTF_KEYUP));
+    }
+    if !events.is_empty() {
+        unsafe {
+            SendInput(&events, std::mem::size_of::<INPUT>() as i32);
         }
     }
 }

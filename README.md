@@ -20,10 +20,16 @@ Two small buttons sit beside the playback controls in the expanded view:
 - **Lyrics** (right, only on tracks that have lyrics): shows or hides the lyric lines, including the line in the peek.
 
 Both are remembered between runs (WebView `localStorage`).
+Mouse wheel in the expanded view: over the **progress bar** it seeks (5 s per notch, up = forward);
+anywhere else on the island it changes the **system volume** (the same as your keyboard's volume keys, so Windows shows its usual volume popup).
+
+A small **×** at the top right quits Island: the first click turns it into "Quit?", a second click within 3 s quits.
+
+The accent colour (equaliser, progress bar, active buttons) follows the cover: its dominant saturated colour, lightened to read on black. Colourless covers (greys, black and white) keep white.
 
 The overlay is click-through everywhere except over the pill, never takes focus, stays out of
 Alt-Tab and the taskbar, and hides itself while a fullscreen app or game is running.
-Tray icon: show/hide, quit.
+Tray icon: show/hide, lyrics and cover fetching on/off, lyrics timing, monitor, position, start with Windows, open logs folder, quit.
 
 ## Prerequisites (Windows)
 
@@ -41,6 +47,22 @@ npm run tauri build     # installer in src-tauri/target/release/bundle/nsis
 
 `npm run dev` alone opens the UI in a normal browser with a fake track, which is handy for
 tweaking the animation without compiling Rust.
+
+## Install as a normal app
+
+`npm run tauri build` produces an installer at `src-tauri/target/release/bundle/nsis/Island_0.1.0_x64-setup.exe`
+(per-user install, no admin rights; it appears in Apps & features and can be uninstalled normally).
+The bare `island.exe` next to it also works on its own.
+
+No Rust toolchain on the machine? Push the project to GitHub and run **Actions > Build installer**
+(`.github/workflows/build.yml`); the installer is attached to the run as an artifact.
+
+Once installed:
+- Only one Island runs at a time; launching it again does nothing.
+- Tray icon > **Start with Windows** adds or removes it from your login items (`HKCU\...\Run`, no admin needed).
+- Lyrics, covers, logs and config live in `%APPDATA%\island`, so they survive updates and uninstalls.
+- The installer isn't code-signed, so Windows SmartScreen shows "unknown publisher" once: More info > Run anyway.
+- Replace the placeholder icons with `npx tauri icon your-logo.png` before you build, if you care about the look.
 
 ## VLC setup
 
@@ -83,7 +105,8 @@ Notes:
   No log file at all means the old build is still running.
 - Only synced lyrics are used; if LRCLIB only has plain text, nothing is shown.
 - Optional keys in `%APPDATA%\island\config.json`: `"lyrics": false` turns the feature (and all lookups) off;
-  `"lyricsOffsetMs": 500` delays the lyrics by 500 ms (negative shows them earlier).
+  `"lyricsOffsetMs": 500` delays the lyrics by 500 ms (negative shows them earlier). The tray menu changes these live
+  and saves them here (your VLC keys are left alone), so editing the file by hand is only needed while Island is closed.
 - A song LRCLIB doesn't have is asked about once per run, not on every poll.
 
 ## Layout
@@ -91,6 +114,8 @@ Notes:
 ```
 src/                     React UI
   Island.tsx             state machine + morphing pill (Motion springs)
+  useSettings.ts         live settings from the tray
+  accent.ts / useAccent.ts  accent colour from the cover (canvas, 24x24 sample)
   parts.tsx              cover art, equaliser, progress bar, controls
   layout.ts              pill sizes per state, hit-test rect  <- tweak sizes here
   useMedia.ts            subscribes to the native media state
@@ -105,7 +130,9 @@ src-tauri/src/
   cover.rs               cover art lookup: iTunes, MusicBrainz/CAA, save-beside-file / cache (has tests)
   coverwork.rs           cover worker thread, mirrors lyrics.rs
   lyrics.rs              lyrics worker thread: lookups off the media thread, pushes results to the UI
+  settings.rs            live settings in config.json (tray changes are saved without touching other keys; has tests)
   paths.rs               %APPDATA%\island
+  startup.rs             single-instance lock, start-with-Windows (Run key)
   crash.rs               panic hook + UI error sink -> %APPDATA%\island\crash.log
   media.rs               media thread: poll both sources, emit on change, Tauri commands
   overlay.rs             placement, click-through hit testing, tray
@@ -126,6 +153,12 @@ src-tauri/src/
   idle cost is near zero. VLC is skipped for 2 s after any failed request instead of being retried every poll.
 - If you change the canvas size, change it in both `overlay.rs` (`CANVAS_W/H`) and `src/layout.ts`.
 
+## Monitor and position
+
+Tray > **Monitor** cycles through your displays (the choice is remembered by display name; if it is unplugged the island
+goes back to the primary one). Tray > **Position** cycles Centre / Left / Right (the widest view keeps a 16 px gap to the
+screen edge). Saved as `"monitor"` and `"align"` in `config.json`.
+
 ## Cover art
 
 When the player gives no cover (typical for local files in VLC), Island fetches one, the same way as lyrics:
@@ -145,7 +178,7 @@ Notes:
   fills in covers gradually.
 - Deezer isn't used: its developer FAQ says images may not be stored. Apple's and MusicBrainz's terms are also yours to
   check if you care; this is meant for personal use on your own library.
-- Log: `%APPDATA%\island\covers.log`. `"covers": false` in `config.json` turns it off.
+- Log: `%APPDATA%\island\covers.log`. Tray > **Fetch cover art** (or `"covers": false` in `config.json`) turns it off.
 
 ## Crashes
 

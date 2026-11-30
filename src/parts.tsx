@@ -1,6 +1,11 @@
-import { useEffect, useRef, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type WheelEvent } from "react";
 import { motion } from "motion/react";
+import { call } from "./bridge";
 import type { MediaState } from "./types";
+
+/** Wheel notch size for seeking, and the shortest time between two seeks (trackpads fire a lot). */
+const WHEEL_SEEK_MS = 5000;
+const WHEEL_GAP_MS = 80;
 
 export function fmt(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
@@ -123,8 +128,21 @@ export function Progress({ state, receivedAt, running, onSeek }: ProgressProps) 
     onSeek(Math.round(frac * state.durationMs));
   };
 
+  // Wheel over the bar seeks (up = forward). Handled here so it doesn't also change the volume.
+  const lastWheel = useRef(0);
+  const onWheel = (e: WheelEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const now = performance.now();
+    if (!seekable || e.deltaY === 0 || now - lastWheel.current < WHEEL_GAP_MS) return;
+    lastWheel.current = now;
+    const elapsed = state.playing ? now - receivedAt : 0;
+    const pos = Math.min(state.durationMs, state.positionMs + elapsed);
+    const target = pos + (e.deltaY < 0 ? WHEEL_SEEK_MS : -WHEEL_SEEK_MS);
+    onSeek(Math.round(Math.min(state.durationMs, Math.max(0, target))));
+  };
+
   return (
-    <div className="progress">
+    <div className="progress" onWheel={onWheel}>
       <div className={seekable ? "track seekable" : "track"} onClick={onClick}>
         <div className="bar">
           <div className="fill" ref={fill} />
@@ -208,5 +226,36 @@ export function Controls({ playing, onPrev, onToggle, onNext, toggles }: Control
         </button>
       )}
     </div>
+  );
+}
+
+const CONFIRM_MS = 3000;
+
+/** Small × that quits Island. The first click arms it ("Quit?"), a second click within 3 s quits. */
+export function QuitButton() {
+  const [armed, setArmed] = useState(false);
+
+  useEffect(() => {
+    if (!armed) return;
+    const t = window.setTimeout(() => setArmed(false), CONFIRM_MS);
+    return () => window.clearTimeout(t);
+  }, [armed]);
+
+  return (
+    <button
+      type="button"
+      className={armed ? "quit armed" : "quit"}
+      onClick={() => (armed ? void call("quit_app") : setArmed(true))}
+      aria-label={armed ? "Confirm quit" : "Quit Island"}
+      title={armed ? "Click again to quit" : "Quit Island"}
+    >
+      {armed ? (
+        "Quit?"
+      ) : (
+        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden>
+          <path d="M6 6l12 12M18 6 6 18" />
+        </svg>
+      )}
+    </button>
   );
 }

@@ -1,3 +1,5 @@
+use tauri::Manager;
+
 mod cover;
 mod coverwork;
 mod crash;
@@ -7,6 +9,8 @@ mod media;
 mod model;
 mod overlay;
 mod paths;
+mod settings;
+mod startup;
 mod vlc;
 
 #[cfg(not(windows))]
@@ -19,8 +23,13 @@ mod win32;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     crash::install();
+    // A second copy would draw a second island on top of the first.
+    let Some(_instance_lock) = startup::single_instance() else {
+        return;
+    };
     tauri::Builder::default()
         .setup(|app| {
+            app.manage(settings::Settings::load());
             media::start(app.handle());
             overlay::setup(app)?;
             Ok(())
@@ -34,6 +43,9 @@ pub fn run() {
             lyrics::get_lyrics,
             coverwork::get_cover,
             crash::log_ui_error,
+            overlay::get_settings,
+            overlay::quit_app,
+            overlay::volume_step,
             overlay::set_hit_rect,
         ])
         .run(tauri::generate_context!())

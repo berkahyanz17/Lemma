@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type WheelEvent } from "react";
 import { motion } from "motion/react";
 import { call, on } from "./bridge";
 import { hitRect, NO_HIT, SIZE, TOP, type Mode } from "./layout";
-import { appLabel, Art, Controls, type Toggles, Equalizer, LyricsBlock, PauseGlyph, Progress } from "./parts";
+import { appLabel, Art, Controls, type Toggles, Equalizer, LyricsBlock, PauseGlyph, Progress, QuitButton } from "./parts";
 import { usePersisted } from "./usePersisted";
+import { useAccent } from "./useAccent";
 import { useCover } from "./useCover";
 import { useLyricIndex, useLyrics } from "./useLyrics";
+import { useSettings } from "./useSettings";
 import { useMedia, type MediaApi } from "./useMedia";
 
 const SPRING = { type: "spring", stiffness: 420, damping: 34, mass: 0.8 } as const;
@@ -15,6 +17,8 @@ const PEEK_MS = 3400;
 const PAUSE_LINGER_MS = 6000;
 /** Grace period before collapsing, so brushing the edge doesn't flicker. */
 const LEAVE_DELAY_MS = 220;
+/** Wheel units per volume step. */
+const WHEEL_NOTCH = 100;
 
 export default function Island() {
   const media = useMedia();
@@ -26,6 +30,7 @@ export default function Island() {
   const [pinned, setPinned] = usePersisted("island.pinned", false);
   const [showLyrics, setShowLyrics] = usePersisted("island.showLyrics", true);
   const leaveTimer = useRef<number | undefined>(undefined);
+  const wheelAcc = useRef(0);
 
   const setOver = useCallback((over: boolean) => {
     window.clearTimeout(leaveTimer.current);
@@ -41,13 +46,16 @@ export default function Island() {
   const peekKey = `${state.app}|${state.title}|${state.artist}`;
 
   // The player's own cover wins; the web one fills in when it has none.
+  const settings = useSettings();
   const webCover = useCover(state.trackKey);
-  const art = state.art ?? webCover;
+  const art = state.art ?? (settings.covers ? webCover : null);
+  const accent = useAccent(art);
 
-  const available = useLyrics(state.trackKey);
+  const fetched = useLyrics(state.trackKey);
+  const available = settings.lyrics ? fetched : null;
   // Hidden lyrics behave as if there were none: no lyric block, no lyric line in the peek.
   const lyrics = showLyrics ? available : null;
-  const lyricIdx = useLyricIndex(lyrics, state, receivedAt);
+  const lyricIdx = useLyricIndex(lyrics, state, receivedAt, settings.lyricsOffsetMs);
   const hasLyrics = lyrics !== null;
   const lines = lyrics?.lines ?? [];
   const curLyric = lyricIdx >= 0 ? lines[lyricIdx]?.text ?? "" : "";
@@ -89,6 +97,17 @@ export default function Island() {
     void call("set_hit_rect", { ...(active ? hitRect(mode) : NO_HIT) });
   }, [mode, active]);
 
+  // Wheel over the island (not the progress bar, which seeks) changes the system volume.
+  // One mouse notch is 100 units; smooth trackpad scrolling adds up to the same.
+  const onWheel = (e: WheelEvent<HTMLDivElement>) => {
+    if (mode !== "expanded" && mode !== "lyrics") return;
+    wheelAcc.current += e.deltaY;
+    const notches = Math.trunc(wheelAcc.current / WHEEL_NOTCH);
+    if (notches === 0) return;
+    wheelAcc.current -= notches * WHEEL_NOTCH;
+    void call("volume_step", { steps: -notches }); // wheel up = volume up
+  };
+
   const s = SIZE[mode];
   const hidden = mode === "hidden";
 
@@ -103,7 +122,10 @@ export default function Island() {
   };
 
   return (
-    <div className="stage" style={{ paddingTop: TOP }} onContextMenu={(e) => e.preventDefault()}>
+    <div
+      className="stage"
+      style={{ paddingTop: TOP, ...(accent ? ({ "--accent": accent } as CSSProperties) : null) }} onContextMenu={(e) => e.preventDefault()}
+    >
       <motion.div
         className="pill"
         initial={false}
@@ -117,6 +139,7 @@ export default function Island() {
         transition={{ default: SPRING, opacity: { duration: 0.2 } }}
         onPointerEnter={() => setOver(true)}
         onPointerLeave={() => setOver(false)}
+        onWheel={onWheel}
       >
         <Layer show={mode === "compact"} w={SIZE.compact.w} h={SIZE.compact.h}>
           <div className="row compact">
@@ -181,7 +204,10 @@ function Expanded({ media, controls, running, art, toggles, lyrics }: ExpandedPr
           <div className="artist">{state.artist || state.album || "Unknown artist"}</div>
           <div className="app">{appLabel(state.app)}</div>
         </div>
-        <Equalizer playing={state.playing} />
+        <div className="exp-side">
+          <QuitButton />
+          <Equalizer playing={state.playing} />
+        </div>
       </div>
       {lyrics}
       <Progress state={state} receivedAt={receivedAt} running={running} onSeek={controls.seek} />

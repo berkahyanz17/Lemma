@@ -1,0 +1,96 @@
+//! Things an installed app needs: one instance at a time, and "start with Windows".
+//! std only. Autostart is the per-user Run key (no admin rights), written through `reg.exe`.
+
+use std::net::TcpListener;
+
+/// Loopback port held for the lifetime of the process as a single-instance lock.
+const LOCK_PORT: u16 = 47_931;
+
+/// Try to become the only running instance. Keep the returned listener alive until exit.
+/// `None` means another Island already holds the lock.
+pub fn single_instance() -> Option<TcpListener> {
+    TcpListener::bind(("127.0.0.1", LOCK_PORT)).ok()
+}
+
+const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+const VALUE: &str = "Island";
+
+/// The value stored in the Run key: the exe path, quoted so spaces are safe.
+fn run_value(exe: &std::path::Path) -> String {
+    format!("\"{}\"", exe.display())
+}
+
+#[cfg(windows)]
+fn reg(args: &[&str]) -> Option<std::process::Output> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    std::process::Command::new("reg")
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()
+}
+
+#[cfg(windows)]
+pub fn autostart_enabled() -> bool {
+    reg(&["query", RUN_KEY, "/v", VALUE]).is_some_and(|o| o.status.success())
+}
+
+/// Turn "start with Windows" on or off. Returns whether the change worked.
+#[cfg(windows)]
+pub fn set_autostart(on: bool) -> bool {
+    let ok = |o: Option<std::process::Output>| o.is_some_and(|o| o.status.success());
+    if on {
+        let Ok(exe) = std::env::current_exe() else { return false };
+        ok(reg(&["add", RUN_KEY, "/v", VALUE, "/t", "REG_SZ", "/d", &run_value(&exe), "/f"]))
+    } else {
+        // Already absent counts as success.
+        ok(reg(&["delete", RUN_KEY, "/v", VALUE, "/f"])) || !autostart_enabled()
+    }
+}
+
+#[cfg(not(windows))]
+pub fn autostart_enabled() -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+pub fn set_autostart(_on: bool) -> bool {
+    false
+}
+
+/// Open a folder in Explorer (creating it first so there is something to open).
+#[cfg(windows)]
+pub fn open_folder(dir: &std::path::Path) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let _ = std::fs::create_dir_all(dir);
+    let _ = std::process::Command::new("explorer.exe")
+        .arg(dir)
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
+}
+
+#[cfg(not(windows))]
+pub fn open_folder(_dir: &std::path::Path) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn second_instance_is_refused_until_the_first_exits() {
+        // Use an ephemeral port here so the test doesn't depend on the real one being free.
+        let first = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = first.local_addr().unwrap().port();
+        assert!(TcpListener::bind(("127.0.0.1", port)).is_err());
+        drop(first);
+        assert!(TcpListener::bind(("127.0.0.1", port)).is_ok());
+    }
+
+    #[test]
+    fn run_value_is_quoted_for_paths_with_spaces() {
+        let v = run_value(std::path::Path::new(r"C:\Program Files\Island\island.exe"));
+        assert_eq!(v, "\"C:\\Program Files\\Island\\island.exe\"");
+    }
+}

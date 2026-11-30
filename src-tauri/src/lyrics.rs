@@ -6,7 +6,7 @@ use std::sync::{mpsc, Mutex};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::lrc::{self, Line, Query, Resolver, Settings};
+use crate::lrc::{self, Line, Query, Resolver};
 
 /// What the UI receives. `key` is the track it belongs to (`MediaState.track_key`).
 #[derive(Clone, Serialize)]
@@ -14,25 +14,18 @@ use crate::lrc::{self, Line, Query, Resolver, Settings};
 pub struct Payload {
     pub key: String,
     pub lines: Vec<Line>,
-    /// Positive delays the lyrics, negative shows them earlier.
-    pub offset_ms: i64,
 }
 
 pub struct LyricsHandle {
     latest: Mutex<Option<Payload>>,
 }
 
-/// Register state and start the worker. Returns the sender for lookup requests,
-/// or None when lyrics are turned off in config.json.
-pub fn start(app: &AppHandle) -> Option<mpsc::Sender<Query>> {
+/// Register state and start the worker. Returns the sender for lookup requests.
+/// Whether lyrics are wanted is decided by the sender (see `media.rs`), so the setting can change live.
+pub fn start(app: &AppHandle) -> mpsc::Sender<Query> {
     app.manage(LyricsHandle {
         latest: Mutex::new(None),
     });
-
-    let settings = Settings::load();
-    if !settings.enabled {
-        return None;
-    }
 
     let (tx, rx) = mpsc::channel::<Query>();
     let app = app.clone();
@@ -43,9 +36,8 @@ pub fn start(app: &AppHandle) -> Option<mpsc::Sender<Query>> {
             let mut resolver = Resolver::new(lrc::API, dir.as_ref().map(|d| d.join("lyrics")))
                 .with_log(dir.as_ref().map(|d| d.join("lyrics.log")));
             resolver.note(format!(
-                "--- Island {} lyrics worker started (offset {} ms) ---",
+                "--- Island {} lyrics worker started ---",
                 env!("CARGO_PKG_VERSION"),
-                settings.offset_ms
             ));
             while let Ok(mut query) = rx.recv() {
                 // Skipping through tracks queues several requests; only the newest matters.
@@ -63,7 +55,6 @@ pub fn start(app: &AppHandle) -> Option<mpsc::Sender<Query>> {
                 let payload = Payload {
                     key: query.key,
                     lines,
-                    offset_ms: settings.offset_ms,
                 };
                 let handle = app.state::<LyricsHandle>();
                 if let Ok(mut slot) = handle.latest.lock() {
@@ -73,7 +64,7 @@ pub fn start(app: &AppHandle) -> Option<mpsc::Sender<Query>> {
             }
         })
         .expect("failed to spawn lyrics thread");
-    Some(tx)
+    tx
 }
 
 /// The most recent lyrics, for a UI that mounted after the event fired.

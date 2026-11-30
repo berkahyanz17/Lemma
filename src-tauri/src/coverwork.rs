@@ -22,15 +22,12 @@ pub struct CoverHandle {
     latest: Mutex<Option<Payload>>,
 }
 
-/// Register state and start the worker. Returns the sender for lookup requests,
-/// or None when covers are turned off in config.json.
-pub fn start(app: &AppHandle) -> Option<mpsc::Sender<Query>> {
+/// Register state and start the worker. Returns the sender for lookup requests.
+/// Whether covers are wanted is decided by the sender (see `media.rs`), so the setting can change live.
+pub fn start(app: &AppHandle) -> mpsc::Sender<Query> {
     app.manage(CoverHandle {
         latest: Mutex::new(None),
     });
-    if !cover::enabled() {
-        return None;
-    }
 
     let (tx, rx) = mpsc::channel::<Query>();
     let app = app.clone();
@@ -65,7 +62,7 @@ pub fn start(app: &AppHandle) -> Option<mpsc::Sender<Query>> {
             }
         })
         .expect("failed to spawn cover thread");
-    Some(tx)
+    tx
 }
 
 /// The most recent cover, for a UI that mounted after the event fired.

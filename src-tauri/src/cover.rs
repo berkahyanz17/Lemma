@@ -98,16 +98,6 @@ fn sniff(b: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// `config.json` key `covers` (bool, default true) turns the whole feature off.
-pub fn enabled() -> bool {
-    crate::paths::app_dir()
-        .map(|d| d.join("config.json"))
-        .and_then(|p| fs::read_to_string(p).ok())
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|v| v.get("covers").and_then(Value::as_bool))
-        .unwrap_or(true)
-}
-
 // --- matching ----------------------------------------------------------------
 
 /// Lowercase letters and digits only, so "Halo (Live)" and "halo - live" compare alike.
