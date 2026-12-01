@@ -4,10 +4,10 @@
 //!
 //! Lookup order for a track:
 //!   1. a `.lrc` next to the music file (VLC only: the only source with a file path)
-//!   2. Island's cache folder, `%APPDATA%\island\lyrics`
+//!   2. Lemma's cache folder, `%APPDATA%\lemma\lyrics`
 //!   3. LRCLIB; a hit is saved next to the music file, or into the cache if that fails
 //!
-//! Every lookup is written to `%APPDATA%\island\lyrics.log`, including why it failed.
+//! Every lookup is written to `%APPDATA%\lemma\lyrics.log`, including why it failed.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -21,7 +21,7 @@ use serde_json::Value;
 
 pub const API: &str = "https://lrclib.net/api";
 
-const USER_AGENT: &str = concat!("Island/", env!("CARGO_PKG_VERSION"), " (local media overlay)");
+const USER_AGENT: &str = concat!("Lemma/", env!("CARGO_PKG_VERSION"), " (local media overlay)");
 const TIMEOUT: Duration = Duration::from_secs(6);
 const MAX_LRC_BYTES: u64 = 512 * 1024;
 const MAX_LOG_BYTES: u64 = 256 * 1024;
@@ -562,6 +562,11 @@ impl Resolver {
     }
 
     /// Write a line per lookup step to this file (see `note`).
+    /// Give tracks that weren't found another chance (the tray's "retry" item).
+    pub fn forget_misses(&mut self) {
+        self.misses.clear();
+    }
+
     pub fn with_log(mut self, path: Option<PathBuf>) -> Self {
         self.log = path;
         self
@@ -987,7 +992,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let p = std::env::temp_dir().join(format!("island-test-{name}-{}-{nanos}", std::process::id()));
+        let p = std::env::temp_dir().join(format!("lemma-test-{name}-{}-{nanos}", std::process::id()));
         fs::create_dir_all(&p).unwrap();
         p
     }
@@ -1148,6 +1153,11 @@ mod tests {
         let mut offline = Resolver::new(&dead_base(), None);
         assert!(offline.resolve(&query(None)).is_none());
         assert!(offline.misses.is_empty(), "a network failure is not a miss");
+
+        // the tray's retry item makes a remembered miss askable again
+        r.forget_misses();
+        assert!(r.resolve(&query(None)).is_none());
+        assert!(log.lock().unwrap().len() > n, "after forgetting, it asks again");
     }
 
     #[test]

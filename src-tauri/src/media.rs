@@ -1,15 +1,16 @@
 //! Media thread: polls the platform reader, emits state to the UI only when
 //! something meaningful changed, and executes playback commands from the UI.
 
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::lrc::Query;
-use crate::model::{Cmd, MediaState};
+use crate::model::{choose_source, Cmd, MediaState, Source, RETRY_EPOCH, VLC_RELOAD};
 use crate::settings::Settings;
-use crate::vlc::{Config as VlcConfig, Vlc};
+use crate::vlc::{self, Config as VlcConfig, Vlc};
 
 #[cfg(not(windows))]
 use crate::demo::Reader;
@@ -23,6 +24,8 @@ const SEEK_THRESHOLD_MS: u64 = 1500;
 pub struct MediaHandle {
     tx: Mutex<mpsc::Sender<Cmd>>,
     state: Mutex<MediaState>,
+    /// `vlc::Link` as a number, for the UI's hint about VLC's password.
+    link: AtomicU8,
 }
 
 impl MediaHandle {
@@ -39,6 +42,7 @@ pub fn start(app: &AppHandle) {
     app.manage(MediaHandle {
         tx: Mutex::new(tx),
         state: Mutex::new(MediaState::default()),
+        link: AtomicU8::new(vlc::Link::Down.to_u8()),
     });
 
     let lyrics_tx = crate::lyrics::start(app);
@@ -51,18 +55,15 @@ pub fn start(app: &AppHandle) {
         .expect("failed to spawn media thread");
 }
 
-/// Which source the current state came from, so commands go to the right app.
-#[derive(Clone, Copy)]
-enum Source {
-    System,
-    Vlc,
-}
-
 /// The Windows media session plus VLC (which doesn't publish to it).
 struct Sources {
     system: Reader,
     vlc: Vlc,
     current: Source,
+    /// Player chosen with the switch button; see `choose_source`.
+    pinned: Option<Source>,
+    /// Whether both players were available on the last read (only then is there something to switch to).
+    both: bool,
 }
 
 impl Sources {
@@ -71,26 +72,38 @@ impl Sources {
             system: Reader::new(),
             vlc: Vlc::new(VlcConfig::load()),
             current: Source::System,
+            pinned: None,
+            both: false,
         }
     }
 
-    /// The system session wins ties; VLC takes over when it is playing and the
-    /// system session isn't, or when the system has nothing at all.
     fn read(&mut self) -> MediaState {
         let system = self.system.read();
-        match self.vlc.read() {
-            Some(v) if (v.playing && !system.playing) || !system.active => {
-                self.current = Source::Vlc;
-                v
-            }
-            _ => {
-                self.current = Source::System;
-                system
-            }
-        }
+        let vlc = self.vlc.read();
+        self.both = system.active && vlc.is_some();
+        let (pick, pinned) = choose_source(
+            system.active,
+            system.playing,
+            vlc.as_ref().map(|v| v.playing),
+            self.pinned,
+        );
+        self.current = pick;
+        self.pinned = pinned;
+        let mut state = match (pick, vlc) {
+            (Source::Vlc, Some(v)) => v,
+            _ => system,
+        };
+        state.sources = if self.both { 2 } else { 1 };
+        state
     }
 
     fn apply(&mut self, cmd: Cmd) {
+        if let Cmd::SwitchSource = cmd {
+            if self.both {
+                self.pinned = Some(self.current.other());
+            }
+            return;
+        }
         match self.current {
             Source::System => self.system.apply(cmd),
             Source::Vlc => self.vlc.apply(cmd),
@@ -166,6 +179,8 @@ fn run(
     let mut last_lyrics_id = String::new();
     let mut last_cover_id = String::new();
     let mut cover_patience = (String::new(), 0u32);
+    let mut seen_epoch = RETRY_EPOCH.load(Ordering::Relaxed);
+    let mut seen_vlc = VLC_RELOAD.load(Ordering::Relaxed);
 
     loop {
         match rx.recv_timeout(POLL) {
@@ -174,10 +189,34 @@ fn run(
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
 
+        // New VLC port or password saved from the UI: use it now, don't wait for the back-off.
+        let vlc_epoch = VLC_RELOAD.load(Ordering::Relaxed);
+        if vlc_epoch != seen_vlc {
+            seen_vlc = vlc_epoch;
+            reader.vlc.reconfigure(VlcConfig::load());
+        }
+
         let mut next = reader.read();
         next.track_key = next.compute_track_key();
+
+        // Tell the UI when VLC's web interface starts or stops answering, or wants another password.
+        let link = reader.vlc.link();
+        {
+            let handle = app.state::<MediaHandle>();
+            if handle.link.swap(link.to_u8(), Ordering::Relaxed) != link.to_u8() {
+                let _ = app.emit("vlc://link", link.as_str());
+            }
+        }
         // Read live, so turning lyrics or covers on from the tray takes effect for the current
         // track too (a skipped request isn't marked as made).
+        // The tray's retry item: forget what has been asked, so the current track is asked about again.
+        let epoch = RETRY_EPOCH.load(Ordering::Relaxed);
+        if epoch != seen_epoch {
+            seen_epoch = epoch;
+            last_lyrics_id.clear();
+            last_cover_id.clear();
+            cover_patience = (String::new(), 0);
+        }
         let wanted = app.state::<Settings>().get();
         if wanted.lyrics {
             request_lyrics(&lyrics_tx, &next, &mut last_lyrics_id);
@@ -241,4 +280,37 @@ pub fn media_prev(handle: State<'_, MediaHandle>) {
 #[tauri::command]
 pub fn media_seek(handle: State<'_, MediaHandle>, position_ms: u64) {
     handle.send(Cmd::Seek(position_ms));
+}
+
+/// How VLC's web interface answered last: "ok", "password" (wants another password) or "down".
+#[tauri::command]
+pub fn vlc_link(handle: State<'_, MediaHandle>) -> &'static str {
+    match handle.link.load(Ordering::Relaxed) {
+        x if x == vlc::Link::Ok.to_u8() => "ok",
+        x if x == vlc::Link::BadPassword.to_u8() => "password",
+        _ => "down",
+    }
+}
+
+/// The saved VLC port, to prefill the setup form. The password is never sent to the UI.
+#[tauri::command]
+pub fn vlc_port() -> u16 {
+    VlcConfig::load().port
+}
+
+/// Save the port and password typed in the setup form. Returns the reason when it was refused.
+#[tauri::command]
+pub fn vlc_save(port: u32, password: String) -> Option<String> {
+    match vlc::save_connection(port, &password) {
+        Ok(()) => {
+            VLC_RELOAD.fetch_add(1, Ordering::Relaxed);
+            None
+        }
+        Err(e) => Some(e),
+    }
+}
+
+#[tauri::command]
+pub fn media_switch_source(handle: State<'_, MediaHandle>) {
+    handle.send(Cmd::SwitchSource);
 }

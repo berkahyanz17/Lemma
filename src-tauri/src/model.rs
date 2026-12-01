@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::atomic::AtomicU64;
 
 use serde::Serialize;
 
@@ -21,6 +22,8 @@ pub struct MediaState {
     pub art: Option<String>,
     /// Identifies the track, so lyrics can be matched to it. Set by the media thread.
     pub track_key: String,
+    /// How many players are available to show (system media session, VLC): 2 means the UI offers a switch.
+    pub sources: u8,
     /// Local file being played (VLC only). Lyrics are saved beside it. Not sent to the UI.
     #[serde(skip)]
     pub file: Option<PathBuf>,
@@ -56,10 +59,12 @@ impl MediaState {
             duration_ms,
             art,
             track_key,
+            sources,
             file,
         } = self;
         *active == other.active
             && *track_key == other.track_key
+            && *sources == other.sources
             && *file == other.file
             && *title == other.title
             && *artist == other.artist
@@ -78,6 +83,54 @@ pub enum Cmd {
     Next,
     Prev,
     Seek(u64),
+    /// Show the other player (handled by the media thread, not by the players).
+    SwitchSource,
+}
+
+/// Bumped by the tray's "retry" item: the media thread then asks again about the current track,
+/// and the lyrics/cover workers forget which tracks they gave up on.
+pub static RETRY_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+/// Bumped when new VLC connection settings were saved: the media thread then reloads them.
+pub static VLC_RELOAD: AtomicU64 = AtomicU64::new(0);
+
+/// The two places a track can come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    System,
+    Vlc,
+}
+
+impl Source {
+    pub fn other(self) -> Self {
+        match self {
+            Source::System => Source::Vlc,
+            Source::Vlc => Source::System,
+        }
+    }
+}
+
+/// Which player to show.
+///
+/// Automatic rule: the system session wins ties; VLC takes over when it is playing and the system
+/// session isn't, or when the system has nothing. A manual choice (`pinned`) holds for as long as
+/// that player is still there; when it goes away the pin is dropped and the automatic rule applies.
+/// Returns the player to show and the pin to keep.
+pub fn choose_source(
+    system_active: bool,
+    system_playing: bool,
+    vlc_playing: Option<bool>,
+    pinned: Option<Source>,
+) -> (Source, Option<Source>) {
+    let auto = match vlc_playing {
+        Some(v_playing) if (v_playing && !system_playing) || !system_active => Source::Vlc,
+        _ => Source::System,
+    };
+    match pinned {
+        Some(Source::Vlc) if vlc_playing.is_some() => (Source::Vlc, pinned),
+        Some(Source::System) if system_active => (Source::System, pinned),
+        _ => (auto, None),
+    }
 }
 
 #[cfg(test)]
@@ -119,5 +172,39 @@ mod tests {
         assert_ne!(a.compute_track_key(), k);
         a.active = false;
         assert!(a.compute_track_key().is_empty());
+    }
+
+    #[test]
+    fn automatic_rule_matches_the_old_behaviour() {
+        use Source::*;
+        // system wins ties
+        assert_eq!(choose_source(true, true, Some(true), None), (System, None));
+        assert_eq!(choose_source(true, false, Some(false), None), (System, None));
+        // VLC takes over when it plays and the system doesn't
+        assert_eq!(choose_source(true, false, Some(true), None), (Vlc, None));
+        // ... or when the system has nothing
+        assert_eq!(choose_source(false, false, Some(false), None), (Vlc, None));
+        // no VLC at all
+        assert_eq!(choose_source(true, true, None, None), (System, None));
+        assert_eq!(choose_source(false, false, None, None), (System, None));
+    }
+
+    #[test]
+    fn a_manual_choice_sticks_until_that_player_goes_away() {
+        use Source::*;
+        // both playing: the system would win, the pin keeps VLC
+        assert_eq!(choose_source(true, true, Some(true), Some(Vlc)), (Vlc, Some(Vlc)));
+        // paused system pinned although VLC plays
+        assert_eq!(choose_source(true, false, Some(true), Some(System)), (System, Some(System)));
+        // pinned VLC quits: automatic rule again, pin dropped
+        assert_eq!(choose_source(true, true, None, Some(Vlc)), (System, None));
+        // pinned system session closes: VLC shows, pin dropped
+        assert_eq!(choose_source(false, false, Some(true), Some(System)), (Vlc, None));
+    }
+
+    #[test]
+    fn other_flips() {
+        assert_eq!(Source::System.other(), Source::Vlc);
+        assert_eq!(Source::Vlc.other(), Source::System);
     }
 }

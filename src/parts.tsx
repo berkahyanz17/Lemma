@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent, type WheelEvent } from "react";
 import { motion } from "motion/react";
 import { call } from "./bridge";
+import { subscribeBands } from "./viz";
 import type { MediaState } from "./types";
 
 /** Wheel notch size for seeking, and the shortest time between two seeks (trackpads fire a lot). */
@@ -70,13 +71,41 @@ export function LyricsBlock({ idx, prev, cur, next }: LyricsBlockProps) {
 }
 
 /** Decorative bars (not driven by real audio). */
+/** No bar levels for this long and the equalizer goes back to its decorative animation. */
+const LIVE_TIMEOUT_MS = 1500;
+const BAR_MIN = 0.12;
+
+/** Equalizer bars. Follows the real audio when levels arrive; otherwise (browser, capture off or
+ *  failing) the bars keep a decorative CSS animation. Bar heights are set straight on the DOM so
+ *  ~40 updates a second don't re-render React. */
 export function Equalizer({ playing }: { playing: boolean }) {
+  const bars = useRef<(HTMLElement | null)[]>([]);
+  const [live, setLive] = useState(false);
+
+  useEffect(() => {
+    if (!playing) return;
+    let timer: number | undefined;
+    const off = subscribeBands((bands) => {
+      bars.current.forEach((el, i) => {
+        if (el) el.style.transform = `scaleY(${BAR_MIN + (1 - BAR_MIN) * (bands[i] ?? 0)})`;
+      });
+      setLive(true);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setLive(false), LIVE_TIMEOUT_MS);
+    });
+    return () => {
+      off();
+      window.clearTimeout(timer);
+      setLive(false);
+      bars.current.forEach((el) => el && (el.style.transform = ""));
+    };
+  }, [playing]);
+
   return (
-    <div className={playing ? "eq on" : "eq"} aria-hidden>
-      <i />
-      <i />
-      <i />
-      <i />
+    <div className={playing ? (live ? "eq on live" : "eq on") : "eq"} aria-hidden>
+      {[0, 1, 2, 3].map((i) => (
+        <i key={i} ref={(el) => void (bars.current[i] = el)} />
+      ))}
     </div>
   );
 }
@@ -231,7 +260,7 @@ export function Controls({ playing, onPrev, onToggle, onNext, toggles }: Control
 
 const CONFIRM_MS = 3000;
 
-/** Small × that quits Island. The first click arms it ("Quit?"), a second click within 3 s quits. */
+/** Small × that quits Lemma. The first click arms it ("Quit?"), a second click within 3 s quits. */
 export function QuitButton() {
   const [armed, setArmed] = useState(false);
 
@@ -246,8 +275,8 @@ export function QuitButton() {
       type="button"
       className={armed ? "quit armed" : "quit"}
       onClick={() => (armed ? void call("quit_app") : setArmed(true))}
-      aria-label={armed ? "Confirm quit" : "Quit Island"}
-      title={armed ? "Click again to quit" : "Quit Island"}
+      aria-label={armed ? "Confirm quit" : "Quit Lemma"}
+      title={armed ? "Click again to quit" : "Quit Lemma"}
     >
       {armed ? (
         "Quit?"

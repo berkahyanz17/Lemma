@@ -5,7 +5,7 @@ export const CANVAS = { w: 480, h: 270 } as const;
 export const TOP = 10;
 
 /** "lyrics" is the expanded view with room for three lyric lines. */
-export type Mode = "hidden" | "compact" | "peek" | "expanded" | "lyrics";
+export type Mode = "hidden" | "compact" | "peek" | "expanded" | "lyrics" | "notice" | "setup";
 
 /** Pill dimensions per mode, in logical px. */
 export const SIZE: Record<Mode, { w: number; h: number; r: number }> = {
@@ -14,6 +14,10 @@ export const SIZE: Record<Mode, { w: number; h: number; r: number }> = {
   peek: { w: 340, h: 66, r: 33 },
   expanded: { w: 420, h: 172, r: 38 },
   lyrics: { w: 420, h: 262, r: 38 },
+  /** Short hint that VLC wants another password; click to fix. */
+  notice: { w: 340, h: 66, r: 33 },
+  /** The VLC password form. */
+  setup: { w: 420, h: 216, r: 30 },
 };
 
 export interface Rect {

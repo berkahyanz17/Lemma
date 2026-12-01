@@ -4,7 +4,7 @@
 //!
 //! Lookup order for a track:
 //!   1. an image next to the music file with the same name (`Song.jpg` / `.jpeg` / `.png`)
-//!   2. Island's cache folder, `%APPDATA%\island\covers`
+//!   2. Lemma's cache folder, `%APPDATA%\lemma\covers`
 //!   3. the web: the iTunes Search API, then MusicBrainz + Cover Art Archive.
 //!      A hit is saved next to the music file, or into the cache if that fails.
 //!
@@ -12,7 +12,7 @@
 //! Media Player scatters them around and they are often the wrong picture for a flat music folder.
 //! Deezer is not used: its developer FAQ says images may not be stored.
 //!
-//! Every lookup is written to `%APPDATA%\island\covers.log`.
+//! Every lookup is written to `%APPDATA%\lemma\covers.log`.
 
 use std::collections::HashSet;
 use std::fs;
@@ -28,7 +28,7 @@ pub const ITUNES: &str = "https://itunes.apple.com";
 pub const MUSICBRAINZ: &str = "https://musicbrainz.org/ws/2";
 pub const CAA: &str = "https://coverartarchive.org";
 
-const USER_AGENT: &str = concat!("Island/", env!("CARGO_PKG_VERSION"), " (local media overlay)");
+const USER_AGENT: &str = concat!("Lemma/", env!("CARGO_PKG_VERSION"), " (local media overlay)");
 const TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_IMAGE_BYTES: u64 = 3 * 1024 * 1024;
 /// A store result only counts if its length is within this many seconds of the track's.
@@ -427,6 +427,11 @@ impl Resolver {
         }
     }
 
+    /// Give tracks that weren't found another chance (the tray's "retry" item).
+    pub fn forget_misses(&mut self) {
+        self.misses.clear();
+    }
+
     pub fn with_log(mut self, path: Option<PathBuf>) -> Self {
         self.log = path;
         self
@@ -630,7 +635,7 @@ mod tests {
     }
 
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("island-cover-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("lemma-cover-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
@@ -817,6 +822,11 @@ mod tests {
         );
         assert!(down.resolve(&q).is_none());
         assert!(!down.misses.contains(&q.key), "network errors are not remembered as misses");
+
+        // the tray's retry item makes a remembered miss askable again
+        r.forget_misses();
+        assert!(r.resolve(&q).is_none());
+        assert!(seen.lock().unwrap().len() > n, "after forgetting, it asks again");
     }
 
     #[test]

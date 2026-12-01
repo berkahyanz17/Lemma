@@ -1,5 +1,5 @@
 //! VLC source via VLC's built-in HTTP interface. VLC 3.x doesn't publish to the
-//! Windows media session, so Island talks to it directly on localhost.
+//! Windows media session, so Lemma talks to it directly on localhost.
 //!
 //! std-only HTTP/1.1 client: the only server it ever talks to is 127.0.0.1.
 
@@ -30,8 +30,8 @@ pub struct Config {
 }
 
 impl Config {
-    /// Reads `%APPDATA%\island\config.json` (`~/.config/island/config.json` elsewhere).
-    /// On first run a template is written there. `ISLAND_VLC_PASSWORD` overrides the file.
+    /// Reads `%APPDATA%\lemma\config.json` (`~/.config/lemma/config.json` elsewhere).
+    /// On first run a template is written there. `LEMMA_VLC_PASSWORD` overrides the file.
     pub fn load() -> Self {
         let mut cfg = Config {
             port: 8080,
@@ -64,7 +64,8 @@ impl Config {
                 }
             }
         }
-        if let Ok(pw) = std::env::var("ISLAND_VLC_PASSWORD") {
+        // ISLAND_VLC_PASSWORD is the name from before the app was renamed.
+        if let Ok(pw) = std::env::var("LEMMA_VLC_PASSWORD").or_else(|_| std::env::var("ISLAND_VLC_PASSWORD")) {
             cfg.password = pw;
         }
         cfg
@@ -73,6 +74,57 @@ impl Config {
 
 fn config_path() -> Option<PathBuf> {
     Some(crate::paths::app_dir()?.join("config.json"))
+}
+
+/// What the last request to VLC's web interface told us.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Link {
+    /// Nothing answered on the port (VLC closed, web interface off, wrong port).
+    Down,
+    /// Answered normally.
+    Ok,
+    /// Something answered but wants a different password (HTTP 401).
+    BadPassword,
+}
+
+impl Link {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Link::Down => "down",
+            Link::Ok => "ok",
+            Link::BadPassword => "password",
+        }
+    }
+
+    pub fn to_u8(self) -> u8 {
+        self as u8
+    }
+}
+
+const MAX_PASSWORD_LEN: usize = 200;
+
+/// Check and store the connection settings entered in the UI. The returned text is shown to the user.
+pub fn save_connection(port: u32, password: &str) -> Result<(), String> {
+    let path = config_path().ok_or_else(|| "Can't find the settings folder.".to_string())?;
+    save_connection_at(&path, port, password)
+}
+
+fn save_connection_at(path: &std::path::Path, port: u32, password: &str) -> Result<(), String> {
+    let port = u16::try_from(port)
+        .ok()
+        .filter(|p| *p != 0)
+        .ok_or_else(|| "The port must be a number from 1 to 65535.".to_string())?;
+    if password.chars().count() > MAX_PASSWORD_LEN || password.chars().any(char::is_control) {
+        return Err("That password can't be used (too long, or it contains control characters).".into());
+    }
+    crate::settings::save_patch(
+        path,
+        &[
+            ("vlcPort", serde_json::json!(port)),
+            ("vlcPassword", serde_json::json!(password)),
+        ],
+    )
+    .map_err(|e| format!("Couldn't save the settings: {e}"))
 }
 
 pub struct Vlc {
@@ -85,6 +137,7 @@ pub struct Vlc {
     file_tries: u32,
     /// Set after a failed request; no requests are made before this instant.
     retry_at: Option<Instant>,
+    link: Link,
 }
 
 impl Vlc {
@@ -97,7 +150,18 @@ impl Vlc {
             file: None,
             file_tries: 0,
             retry_at: None,
+            link: Link::Down,
         }
+    }
+
+    /// How the last request went.
+    pub fn link(&self) -> Link {
+        self.link
+    }
+
+    /// Use new connection settings (port, password) from now on, and ask again right away.
+    pub fn reconfigure(&mut self, cfg: Config) {
+        *self = Self::new(cfg);
     }
 
     /// Current VLC state, or None when VLC isn't running, isn't reachable,
@@ -106,11 +170,18 @@ impl Vlc {
         if self.retry_at.is_some_and(|t| Instant::now() < t) {
             return None;
         }
-        let resp = http_get(&self.cfg, "/requests/status.json").filter(|r| r.status == 200);
-        let Some(resp) = resp else {
-            self.retry_at = Some(Instant::now() + RETRY_AFTER_FAILURE);
-            return None;
+        let resp = match http_get(&self.cfg, "/requests/status.json") {
+            Some(r) if r.status == 200 => r,
+            other => {
+                self.link = match other {
+                    Some(r) if r.status == 401 => Link::BadPassword,
+                    _ => Link::Down,
+                };
+                self.retry_at = Some(Instant::now() + RETRY_AFTER_FAILURE);
+                return None;
+            }
         };
+        self.link = Link::Ok;
         self.retry_at = None;
         let json: Value = serde_json::from_slice(&resp.body).ok()?;
         let st = parse_status(&json)?;
@@ -142,6 +213,7 @@ impl Vlc {
             duration_ms: st.duration_ms,
             art: self.art.clone(),
             track_key: String::new(),
+            sources: 0,
             file: self.file.clone(),
         })
     }
@@ -152,6 +224,7 @@ impl Vlc {
             Cmd::Next => "/requests/status.json?command=pl_next".to_string(),
             Cmd::Prev => "/requests/status.json?command=pl_previous".to_string(),
             Cmd::Seek(ms) => format!("/requests/status.json?command=seek&val={}", ms / 1000),
+            Cmd::SwitchSource => return,
         };
         let _ = http_get(&self.cfg, &path);
     }
@@ -177,6 +250,48 @@ impl Vlc {
         }
         let json: Value = serde_json::from_slice(&resp.body).ok()?;
         file_uri_to_path(&find_uri(&json, plid)?)
+    }
+}
+
+/// One local file in VLC's playlist.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlaylistItem {
+    /// VLC's display name: the title tag, or the file name when there is none.
+    pub name: String,
+    /// 0 when VLC doesn't know it.
+    pub duration_s: u64,
+    pub path: PathBuf,
+}
+
+/// Every local file in the playlist (streams are skipped), each once, in playlist order.
+pub fn playlist_items(root: &Value) -> Vec<PlaylistItem> {
+    fn walk(v: &Value, out: &mut Vec<PlaylistItem>) {
+        if let Some(path) = v.get("uri").and_then(Value::as_str).and_then(file_uri_to_path) {
+            if !out.iter().any(|i| i.path == path) {
+                let duration = v.get("duration").and_then(Value::as_i64).unwrap_or(0).max(0) as u64;
+                let name = v.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+                out.push(PlaylistItem {
+                    name,
+                    duration_s: duration,
+                    path,
+                });
+            }
+        }
+        for child in v.get("children").and_then(Value::as_array).into_iter().flatten() {
+            walk(child, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, &mut out);
+    out
+}
+
+impl Vlc {
+    /// The whole playlist, or None when VLC isn't reachable.
+    pub fn playlist(&self) -> Option<Vec<PlaylistItem>> {
+        let resp = http_get(&self.cfg, "/requests/playlist.json").filter(|r| r.status == 200)?;
+        let json: Value = serde_json::from_slice(&resp.body).ok()?;
+        Some(playlist_items(&json))
     }
 }
 
@@ -489,6 +604,34 @@ mod tests {
     }
 
     #[test]
+    fn lists_every_local_file_once_and_skips_streams() {
+        let json: Value = serde_json::from_str(
+            r#"{"name":"","type":"node","children":[
+                {"name":"Playlist","type":"node","id":"2","children":[
+                    {"name":"My Song","type":"leaf","id":"4","duration":213,"uri":"file:///C:/Music/My%20Song.mp3"},
+                    {"name":"Radio","type":"leaf","id":"5","duration":-1,"uri":"http://example.com/stream"},
+                    {"name":"My Song again","type":"leaf","id":"6","duration":213,"uri":"file:///C:/Music/My%20Song.mp3"},
+                    {"name":"B.flac","type":"leaf","id":"7","duration":-1,"uri":"file:///C:/Music/B.flac"}]},
+                {"name":"Media Library","type":"node","id":"3","children":[]}]}"#,
+        )
+        .unwrap();
+        let items = playlist_items(&json);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].path, PathBuf::from("C:/Music/My Song.mp3"));
+        assert_eq!((items[0].name.as_str(), items[0].duration_s), ("My Song", 213));
+        assert_eq!(items[1].duration_s, 0, "unknown duration (-1) becomes 0");
+    }
+
+    #[test]
+    fn fetches_the_playlist_over_http() {
+        let (port, _) = serve("pw", false);
+        let items = Vlc::new(cfg(port, "pw")).playlist().expect("playlist");
+        assert_eq!(items.len(), 2);
+        let (port, _) = serve("pw", false);
+        assert!(Vlc::new(cfg(port, "wrong")).playlist().is_none());
+    }
+
+    #[test]
     fn finds_the_playing_file_in_the_playlist() {
         let (port, _) = serve("pw", false);
         let s = Vlc::new(cfg(port, "pw")).read().expect("state");
@@ -579,5 +722,59 @@ mod tests {
         let s = parse_status(&bare).unwrap();
         assert_eq!(s.title, "a.mp3");
         assert!(!s.playing);
+    }
+
+    #[test]
+    fn link_tells_closed_from_wrong_password_from_fine() {
+        let (port, _) = serve("pw", false);
+        let mut vlc = Vlc::new(cfg(port, "nope"));
+        assert_eq!(vlc.link(), Link::Down, "before the first request");
+        assert!(vlc.read().is_none());
+        assert_eq!(vlc.link(), Link::BadPassword);
+
+        let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let mut closed = Vlc::new(cfg(free, "pw"));
+        assert!(closed.read().is_none());
+        assert_eq!(closed.link(), Link::Down);
+
+        let mut good = Vlc::new(cfg(port, "pw"));
+        assert!(good.read().is_some());
+        assert_eq!(good.link(), Link::Ok);
+        assert_eq!(Link::BadPassword.as_str(), "password");
+    }
+
+    #[test]
+    fn reconfigure_skips_the_backoff_and_uses_the_new_password() {
+        let (port, _) = serve("pw", false);
+        let mut vlc = Vlc::new(cfg(port, "wrong"));
+        assert!(vlc.read().is_none());
+        assert!(vlc.retry_at.is_some());
+        vlc.reconfigure(cfg(port, "pw"));
+        assert!(vlc.retry_at.is_none());
+        assert!(vlc.read().is_some(), "asked again at once with the new password");
+        assert_eq!(vlc.link(), Link::Ok);
+    }
+
+    #[test]
+    fn saving_the_connection_validates_and_keeps_other_keys() {
+        let dir = std::env::temp_dir().join(format!("lemma-vlc-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        std::fs::write(&path, r#"{"covers": false, "vlcPort": 8080, "vlcPassword": ""}"#).unwrap();
+
+        save_connection_at(&path, 9090, "pässword 1").unwrap();
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(v["vlcPort"], 9090);
+        assert_eq!(v["vlcPassword"], "pässword 1", "spaces and non-ASCII are kept as typed");
+        assert_eq!(v["covers"], false);
+
+        for bad in [0u32, 65_536, 1_000_000] {
+            assert!(save_connection_at(&path, bad, "x").is_err(), "port {bad}");
+        }
+        assert!(save_connection_at(&path, 8080, "a\nb").is_err());
+        assert!(save_connection_at(&path, 8080, &"x".repeat(201)).is_err());
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(v["vlcPort"], 9090, "a rejected save changes nothing");
     }
 }

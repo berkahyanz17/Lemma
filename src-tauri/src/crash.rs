@@ -1,9 +1,9 @@
 //! Crash diagnostics. The release build hides the console, so a panic on a worker thread
-//! used to be invisible. This writes it to `%APPDATA%\island\crash.log` (std only).
+//! used to be invisible. This writes it to `%APPDATA%\lemma\crash.log` (std only).
 
 use std::io::Write;
 
-fn append(text: &str) {
+pub fn append(text: &str) {
     let Some(dir) = crate::paths::app_dir() else { return };
     let _ = std::fs::create_dir_all(&dir);
     if let Ok(mut f) = std::fs::OpenOptions::new()

@@ -8,7 +8,10 @@ import { useAccent } from "./useAccent";
 import { useCover } from "./useCover";
 import { useLyricIndex, useLyrics } from "./useLyrics";
 import { useSettings } from "./useSettings";
+import { useVlcLink } from "./useVlcLink";
+import { VlcSetup } from "./VlcSetup";
 import { useMedia, type MediaApi } from "./useMedia";
+import type { VlcLink } from "./types";
 
 const SPRING = { type: "spring", stiffness: 420, damping: 34, mass: 0.8 } as const;
 /** How long the pill pops open on a new track or play/pause change. */
@@ -17,6 +20,8 @@ const PEEK_MS = 3400;
 const PAUSE_LINGER_MS = 6000;
 /** Grace period before collapsing, so brushing the edge doesn't flicker. */
 const LEAVE_DELAY_MS = 220;
+/** How long the "VLC wants a password" hint stays up when it first appears. */
+const NOTICE_MS = 7000;
 /** Wheel units per volume step. */
 const WHEEL_NOTCH = 100;
 
@@ -29,6 +34,9 @@ export default function Island() {
   // Both are remembered between runs.
   const [pinned, setPinned] = usePersisted("island.pinned", false);
   const [showLyrics, setShowLyrics] = usePersisted("island.showLyrics", true);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [notice, setNotice] = useState(false);
+  const vlcLink = useVlcLink();
   const leaveTimer = useRef<number | undefined>(undefined);
   const wheelAcc = useRef(0);
 
@@ -41,6 +49,27 @@ export default function Island() {
   // The window is click-through, so the webview can't see the cursor on its own:
   // the native side tracks it and tells us when it is over the pill.
   useEffect(() => on<boolean>("island://over", setOver), [setOver]);
+
+  // The tray's "VLC setup..." item.
+  useEffect(() => on("island://setup", () => setSetupOpen(true)), []);
+
+  // The form types text, so the overlay must be allowed to take keyboard focus while it is open.
+  useEffect(() => {
+    if (!setupOpen) return;
+    void call("set_focusable", { on: true });
+    return () => void call("set_focusable", { on: false });
+  }, [setupOpen]);
+
+  // Say so once when VLC turns out to want another password (nothing else would show it).
+  useEffect(() => {
+    if (vlcLink !== "password") {
+      setNotice(false);
+      return;
+    }
+    setNotice(true);
+    const t = window.setTimeout(() => setNotice(false), NOTICE_MS);
+    return () => window.clearTimeout(t);
+  }, [vlcLink]);
 
   const { active } = state;
   const peekKey = `${state.app}|${state.title}|${state.artist}`;
@@ -80,21 +109,26 @@ export default function Island() {
     return () => window.clearTimeout(t);
   }, [active, state.playing]);
 
-  const mode: Mode = !active
-    ? "hidden"
-    : hover || pinned
-      ? hasLyrics
-        ? "lyrics"
-        : "expanded"
-      : peek
-        ? "peek"
-        : idle
-          ? "hidden"
-          : "compact";
+  const mode: Mode = setupOpen
+    ? "setup"
+    : notice && !(active && (hover || pinned))
+      ? "notice"
+      : !active
+        ? "hidden"
+        : hover || pinned
+          ? hasLyrics
+            ? "lyrics"
+            : "expanded"
+          : peek
+            ? "peek"
+            : idle
+              ? "hidden"
+              : "compact";
 
   // Tell the native side where the pill is going to be.
   useEffect(() => {
-    void call("set_hit_rect", { ...(active ? hitRect(mode) : NO_HIT) });
+    const shown = active || mode === "setup" || mode === "notice";
+    void call("set_hit_rect", { ...(shown ? hitRect(mode) : NO_HIT) });
   }, [mode, active]);
 
   // Wheel over the island (not the progress bar, which seeks) changes the system volume.
@@ -108,9 +142,17 @@ export default function Island() {
     void call("volume_step", { steps: -notches }); // wheel up = volume up
   };
 
+  // Ask the native side for live audio levels only while they can be seen.
+  const wantViz = settings.visualizer && state.playing && mode !== "hidden" && mode !== "setup" && mode !== "notice";
+  useEffect(() => {
+    void call("set_viz", { on: wantViz });
+    return () => void call("set_viz", { on: false });
+  }, [wantViz]);
+
   const s = SIZE[mode];
   const hidden = mode === "hidden";
 
+  const openSetup = () => setSetupOpen(true);
   const status = state.playing ? <Equalizer playing /> : <PauseGlyph />;
   const controls = { toggle, next, prev, seek };
   const toggles = {
@@ -164,7 +206,7 @@ export default function Island() {
         </Layer>
 
         <Layer show={mode === "expanded"} w={SIZE.expanded.w} h={SIZE.expanded.h}>
-          <Expanded media={media} controls={controls} running={mode === "expanded"} art={art} toggles={toggles} />
+          <Expanded media={media} controls={controls} running={mode === "expanded"} art={art} toggles={toggles} vlcLink={vlcLink} onSetup={openSetup} />
         </Layer>
 
         <Layer show={mode === "lyrics"} w={SIZE.lyrics.w} h={SIZE.lyrics.h}>
@@ -174,8 +216,26 @@ export default function Island() {
             running={mode === "lyrics"}
             art={art}
             toggles={toggles}
+            vlcLink={vlcLink}
+            onSetup={openSetup}
             lyrics={<LyricsBlock idx={lyricIdx} prev={prevLyric} cur={curLyric} next={nextLyric} />}
           />
+        </Layer>
+
+        <Layer show={mode === "notice"} w={SIZE.notice.w} h={SIZE.notice.h}>
+          <button type="button" className="row peek notice" onClick={openSetup}>
+            <div className="notice-icon" aria-hidden>
+              !
+            </div>
+            <div className="meta">
+              <div className="title">VLC needs its password</div>
+              <div className="artist">Click to set it up</div>
+            </div>
+          </button>
+        </Layer>
+
+        <Layer show={mode === "setup"} w={SIZE.setup.w} h={SIZE.setup.h}>
+          {setupOpen ? <VlcSetup link={vlcLink} onClose={() => setSetupOpen(false)} /> : null}
         </Layer>
       </motion.div>
     </div>
@@ -189,11 +249,14 @@ interface ExpandedProps {
   /** Cover to show: the player's own, else the one fetched from the web. */
   art: string | null;
   toggles: Toggles;
+  /** VLC's web interface wants another password: the player chip becomes a link to the setup form. */
+  vlcLink: VlcLink;
+  onSetup: () => void;
   /** Lyric lines, shown between the track info and the progress bar. */
   lyrics?: ReactNode;
 }
 
-function Expanded({ media, controls, running, art, toggles, lyrics }: ExpandedProps) {
+function Expanded({ media, controls, running, art, toggles, vlcLink, onSetup, lyrics }: ExpandedProps) {
   const { state, receivedAt } = media;
   return (
     <div className="exp">
@@ -202,7 +265,25 @@ function Expanded({ media, controls, running, art, toggles, lyrics }: ExpandedPr
         <div className="meta">
           <div className="title big">{state.title || "Unknown title"}</div>
           <div className="artist">{state.artist || state.album || "Unknown artist"}</div>
-          <div className="app">{appLabel(state.app)}</div>
+          {vlcLink === "password" ? (
+            <button type="button" className="app switch warn" onClick={onSetup} title="VLC is running but rejected the password: click to set it">
+              {appLabel(state.app)} · VLC password?
+            </button>
+          ) : state.sources > 1 ? (
+            <button
+              type="button"
+              className="app switch"
+              onClick={media.switchSource}
+              title="Two players are available: click to show the other one"
+            >
+              {appLabel(state.app)}
+              <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7" />
+              </svg>
+            </button>
+          ) : (
+            <div className="app">{appLabel(state.app)}</div>
+          )}
         </div>
         <div className="exp-side">
           <QuitButton />

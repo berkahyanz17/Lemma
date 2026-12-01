@@ -41,6 +41,17 @@ pub fn apply_overlay_styles(hwnd: isize) {
     }
 }
 
+/// Let the overlay take keyboard focus (for the VLC password field) or go back to never taking it.
+pub fn set_focusable(hwnd: isize, on: bool) {
+    unsafe {
+        let hwnd = HWND(hwnd as _);
+        let current = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let flag = WS_EX_NOACTIVATE.0 as isize;
+        let next = if on { current & !flag } else { current | flag };
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
+    }
+}
+
 /// True while a fullscreen app, a Direct3D fullscreen game or presentation mode
 /// is in the foreground.
 pub fn fullscreen_app_running() -> bool {

@@ -1,12 +1,12 @@
 [package]
-name = "island"
+name = "lemma"
 version = "0.1.0"
 description = "Dynamic-island style media overlay for Windows"
 edition = "2021"
 rust-version = "1.77.2"
 
 [lib]
-name = "island_lib"
+name = "lemma_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -26,6 +26,8 @@ windows = { version = "0.61", features = [
   "Media_Control",
   "Storage_Streams",
   "Win32_Foundation",
+  "Win32_Media_Audio",
+  "Win32_System_Com",
   "Win32_System_WinRT",
   "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse",

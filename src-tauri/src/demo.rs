@@ -40,6 +40,7 @@ impl Reader {
                 self.since = Instant::now();
                 return;
             }
+            Cmd::SwitchSource => return,
             Cmd::Next | Cmd::Prev => {
                 self.base_ms = 0;
                 self.since = Instant::now();
@@ -54,7 +55,7 @@ impl Reader {
         MediaState {
             active: true,
             title: "Demo Track".into(),
-            artist: "Island".into(),
+            artist: "Lemma".into(),
             album: "Preview".into(),
             app: "demo".into(),
             playing: self.playing,

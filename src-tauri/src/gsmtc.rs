@@ -64,6 +64,7 @@ impl Reader {
             Cmd::Seek(ms) => session
                 .TryChangePlaybackPositionAsync(ms as i64 * 10_000)
                 .and_then(|op| op.get()),
+            Cmd::SwitchSource => return,
         };
     }
 

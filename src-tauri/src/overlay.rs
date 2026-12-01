@@ -9,6 +9,8 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewWindow};
 
+use crate::batchrun::Job;
+use crate::model::RETRY_EPOCH;
 use crate::settings::{self, Align, Config, Settings};
 
 /// Logical size of the transparent canvas. Keep in sync with `CANVAS` in src/layout.ts.
@@ -75,6 +77,19 @@ pub fn volume_step(steps: i32) {
     let _ = steps;
 }
 
+/// The overlay normally never takes focus, so clicking it can't steal it from a game or editor.
+/// The VLC setup form needs the keyboard: it is made focusable while the form is open.
+#[tauri::command]
+pub fn set_focusable(window: WebviewWindow, on: bool) {
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        crate::win32::set_focusable(hwnd.0 as isize, on);
+    }
+    if on {
+        let _ = window.set_focus();
+    }
+}
+
 /// The × button in the expanded view.
 #[tauri::command]
 pub fn quit_app(app: AppHandle) {
@@ -105,6 +120,7 @@ pub fn setup(app: &tauri::App) -> tauri::Result<()> {
     place(app.handle(), &window);
     let _ = window.show();
 
+    crate::startup::migrate_autostart();
     build_tray(app)?;
     spawn_watcher(app.handle().clone(), window);
     Ok(())
@@ -231,7 +247,7 @@ fn spawn_watcher(app: AppHandle, window: WebviewWindow) {
                             let _ = window.set_ignore_cursor_events(ignoring);
                             // The webview can't see the cursor while click-through, so
                             // it gets hover state from here.
-                            let _ = app.emit("island://over", over_pill);
+                            let _ = app.emit("lemma://over", over_pill);
                         }
                         if hit.near(lx, ly, NEAR_PX) {
                             pause = ACTIVE_TICK;
@@ -288,9 +304,10 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let handle = app.handle().clone();
     let config = app.state::<Settings>().get();
 
-    let toggle = MenuItem::with_id(app, "toggle", "Show / hide island", true, None::<&str>)?;
+    let toggle = MenuItem::with_id(app, "toggle", "Show / hide Lemma", true, None::<&str>)?;
     let lyrics = CheckMenuItem::with_id(app, "lyrics", "Fetch lyrics", true, config.lyrics, None::<&str>)?;
     let covers = CheckMenuItem::with_id(app, "covers", "Fetch cover art", true, config.covers, None::<&str>)?;
+    let viz = CheckMenuItem::with_id(app, "viz", "Live equalizer", cfg!(windows), config.visualizer, None::<&str>)?;
     let earlier = MenuItem::with_id(app, "earlier", "Show lyrics earlier (-250 ms)", true, None::<&str>)?;
     let later = MenuItem::with_id(app, "later", "Show lyrics later (+250 ms)", true, None::<&str>)?;
     let reset = MenuItem::with_id(app, "reset", offset_text(config.lyrics_offset_ms), true, None::<&str>)?;
@@ -303,6 +320,10 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
+    let fetch_lyrics = MenuItem::with_id(app, "batch-lyrics", Job::Lyrics.idle_text(), true, None::<&str>)?;
+    let fetch_covers = MenuItem::with_id(app, "batch-covers", Job::Covers.idle_text(), true, None::<&str>)?;
+    let retry = MenuItem::with_id(app, "retry", "Retry lyrics and cover for this track", true, None::<&str>)?;
+    let library = Submenu::with_items(app, "Lyrics and covers", true, &[&retry, &fetch_lyrics, &fetch_covers])?;
     let autostart = CheckMenuItem::with_id(
         app,
         "autostart",
@@ -311,6 +332,9 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         crate::startup::autostart_enabled(),
         None::<&str>,
     )?;
+    let update = MenuItem::with_id(app, "update", crate::updaterun::CHECK_TEXT, true, None::<&str>)?;
+    crate::updaterun::start(&handle, update.clone());
+    let vlc_setup = MenuItem::with_id(app, "vlc-setup", "VLC setup...", true, None::<&str>)?;
     let logs = MenuItem::with_id(app, "logs", "Open logs folder", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(
@@ -320,19 +344,23 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
             &PredefinedMenuItem::separator(app)?,
             &lyrics,
             &covers,
+            &viz,
             &timing,
+            &library,
             &PredefinedMenuItem::separator(app)?,
             &monitor,
             &align,
             &PredefinedMenuItem::separator(app)?,
+            &vlc_setup,
             &autostart,
+            &update,
             &logs,
             &quit,
         ],
     )?;
 
-    let mut tray = TrayIconBuilder::new()
-        .tooltip("Island")
+    let mut tray = TrayIconBuilder::with_id(crate::batchrun::TRAY_ID)
+        .tooltip("Lemma")
         .menu(&menu)
         .on_menu_event(move |app, event| {
             // Move by a step; the clamp lives in `Settings::update`.
@@ -356,6 +384,11 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                     let c = apply(app, |c| c.covers = want);
                     let _ = covers.set_checked(c.covers);
                 }
+                "viz" => {
+                    let want = !app.state::<Settings>().get().visualizer;
+                    let c = apply(app, |c| c.visualizer = want);
+                    let _ = viz.set_checked(c.visualizer);
+                }
                 "earlier" => nudge(-OFFSET_STEP_MS),
                 "later" => nudge(OFFSET_STEP_MS),
                 "reset" => {
@@ -376,6 +409,21 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                     let c = apply(app, |c| c.align = c.align.next());
                     let _ = align.set_text(format!("Position: {} (click to switch)", c.align.label()));
                 }
+                "retry" => {
+                    RETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
+                }
+                "batch-lyrics" => {
+                    crate::batchrun::toggle(app, Job::Lyrics, fetch_lyrics.clone(), fetch_covers.clone());
+                }
+                "batch-covers" => {
+                    crate::batchrun::toggle(app, Job::Covers, fetch_covers.clone(), fetch_lyrics.clone());
+                }
+                "vlc-setup" => {
+                    // Make sure the island is on screen, then ask the UI to open the form.
+                    app.state::<OverlayState>().user_hidden.store(false, Ordering::Relaxed);
+                    let _ = app.emit("lemma://setup", ());
+                }
+                "update" => crate::updaterun::click(app, update.clone()),
                 "autostart" => {
                     let want = !crate::startup::autostart_enabled();
                     crate::startup::set_autostart(want);

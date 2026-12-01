@@ -17,7 +17,7 @@ const DEMO_ART =
 const DEMO_STATE: MediaState = {
   active: true,
   title: "Demo Track",
-  artist: "Island",
+  artist: "Lemma",
   album: "Preview",
   app: "demo",
   playing: true,
@@ -25,6 +25,7 @@ const DEMO_STATE: MediaState = {
   durationMs: 214_000,
   art: DEMO_ART,
   trackKey: "demo",
+  sources: 2,
 };
 
 const swapDemoTrack = (s: MediaState): Partial<MediaState> =>
@@ -40,6 +41,8 @@ export interface MediaApi {
   next: () => void;
   prev: () => void;
   seek: (positionMs: number) => void;
+  /** Show the other player (only offered when `state.sources > 1`). */
+  switchSource: () => void;
 }
 
 export function useMedia(): MediaApi {
@@ -80,6 +83,8 @@ export function useMedia(): MediaApi {
       // Browser demo: alternate between a track with lyrics and one without.
       next: () => (inTauri ? void call("media_next") : demo(swapDemoTrack)),
       prev: () => (inTauri ? void call("media_prev") : demo(swapDemoTrack)),
+      switchSource: () =>
+        inTauri ? void call("media_switch_source") : demo((s) => ({ app: s.app === "VLC" ? "Spotify" : "VLC" })),
       seek: (positionMs) =>
         inTauri ? void call("media_seek", { positionMs }) : demo(() => ({ positionMs })),
     };

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { call, inTauri, on } from "./bridge";
 import type { Settings } from "./types";
 
-const DEFAULTS: Settings = { lyrics: true, covers: true, lyricsOffsetMs: 0 };
+const DEFAULTS: Settings = { lyrics: true, covers: true, visualizer: true, lyricsOffsetMs: 0 };
 
 /** Settings changed from the tray take effect immediately. */
 export function useSettings(): Settings {

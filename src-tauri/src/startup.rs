@@ -7,13 +7,13 @@ use std::net::TcpListener;
 const LOCK_PORT: u16 = 47_931;
 
 /// Try to become the only running instance. Keep the returned listener alive until exit.
-/// `None` means another Island already holds the lock.
+/// `None` means another Lemma already holds the lock.
 pub fn single_instance() -> Option<TcpListener> {
     TcpListener::bind(("127.0.0.1", LOCK_PORT)).ok()
 }
 
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-const VALUE: &str = "Island";
+const VALUE: &str = "Lemma";
 
 /// The value stored in the Run key: the exe path, quoted so spaces are safe.
 fn run_value(exe: &std::path::Path) -> String {
@@ -35,6 +35,21 @@ fn reg(args: &[&str]) -> Option<std::process::Output> {
 pub fn autostart_enabled() -> bool {
     reg(&["query", RUN_KEY, "/v", VALUE]).is_some_and(|o| o.status.success())
 }
+
+/// The app used to register itself as "Island". If that entry is still there, replace it with
+/// the new one (so a person who had it on keeps it on) and remove the old.
+#[cfg(windows)]
+pub fn migrate_autostart() {
+    const OLD_VALUE: &str = "Island";
+    if reg(&["query", RUN_KEY, "/v", OLD_VALUE]).is_some_and(|o| o.status.success()) {
+        if set_autostart(true) {
+            let _ = reg(&["delete", RUN_KEY, "/v", OLD_VALUE, "/f"]);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn migrate_autostart() {}
 
 /// Turn "start with Windows" on or off. Returns whether the change worked.
 #[cfg(windows)]
@@ -71,6 +86,22 @@ pub fn open_folder(dir: &std::path::Path) {
         .spawn();
 }
 
+/// Open a web page in the default browser. Only http(s) URLs.
+#[cfg(windows)]
+pub fn open_url(url: &str) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    if url.starts_with("https://") || url.starts_with("http://") {
+        let _ = std::process::Command::new("explorer.exe")
+            .arg(url)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+    }
+}
+
+#[cfg(not(windows))]
+pub fn open_url(_url: &str) {}
+
 #[cfg(not(windows))]
 pub fn open_folder(_dir: &std::path::Path) {}
 
@@ -90,7 +121,7 @@ mod tests {
 
     #[test]
     fn run_value_is_quoted_for_paths_with_spaces() {
-        let v = run_value(std::path::Path::new(r"C:\Program Files\Island\island.exe"));
-        assert_eq!(v, "\"C:\\Program Files\\Island\\island.exe\"");
+        let v = run_value(std::path::Path::new(r"C:\Program Files\Lemma\lemma.exe"));
+        assert_eq!(v, "\"C:\\Program Files\\Lemma\\lemma.exe\"");
     }
 }

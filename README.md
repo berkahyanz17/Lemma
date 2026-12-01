@@ -1,6 +1,10 @@
-# Island
+# Lemma
 
 A dynamic-island style media overlay for Windows. Tauri 2 (Rust) + React + TypeScript + Motion.
+
+> Lemma was called Island before. On first start it moves your old `%APPDATA%\island` folder (settings, VLC
+> password, lyrics and cover caches) to `%APPDATA%\lemma`, and an "Island" start-with-Windows entry is replaced by
+> a "Lemma" one. Uninstall the old Island first. `ISLAND_VLC_PASSWORD` still works next to `LEMMA_VLC_PASSWORD`.
 
 It follows whatever app Windows treats as the active media session (Spotify, browsers, Windows
 Media Player, ...) plus VLC through its web interface (VLC 3.x doesn't publish to Windows' media
@@ -23,13 +27,13 @@ Both are remembered between runs (WebView `localStorage`).
 Mouse wheel in the expanded view: over the **progress bar** it seeks (5 s per notch, up = forward);
 anywhere else on the island it changes the **system volume** (the same as your keyboard's volume keys, so Windows shows its usual volume popup).
 
-A small **×** at the top right quits Island: the first click turns it into "Quit?", a second click within 3 s quits.
+A small **×** at the top right quits Lemma: the first click turns it into "Quit?", a second click within 3 s quits.
 
 The accent colour (equaliser, progress bar, active buttons) follows the cover: its dominant saturated colour, lightened to read on black. Colourless covers (greys, black and white) keep white.
 
 The overlay is click-through everywhere except over the pill, never takes focus, stays out of
 Alt-Tab and the taskbar, and hides itself while a fullscreen app or game is running.
-Tray icon: show/hide, lyrics and cover fetching on/off, lyrics timing, monitor, position, start with Windows, open logs folder, quit.
+Tray icon: show/hide, lyrics and cover fetching on/off, live equaliser, lyrics timing, monitor, position, start with Windows, open logs folder, quit.
 
 ## Prerequisites (Windows)
 
@@ -50,42 +54,65 @@ tweaking the animation without compiling Rust.
 
 ## Install as a normal app
 
-`npm run tauri build` produces an installer at `src-tauri/target/release/bundle/nsis/Island_0.1.0_x64-setup.exe`
+`npm run tauri build` produces an installer at `src-tauri/target/release/bundle/nsis/Lemma_0.1.0_x64-setup.exe`
 (per-user install, no admin rights; it appears in Apps & features and can be uninstalled normally).
-The bare `island.exe` next to it also works on its own.
+The bare `lemma.exe` next to it also works on its own.
 
 No Rust toolchain on the machine? Push the project to GitHub and run **Actions > Build installer**
 (`.github/workflows/build.yml`); the installer is attached to the run as an artifact.
 
 Once installed:
-- Only one Island runs at a time; launching it again does nothing.
+- Only one Lemma runs at a time; launching it again does nothing.
 - Tray icon > **Start with Windows** adds or removes it from your login items (`HKCU\...\Run`, no admin needed).
-- Lyrics, covers, logs and config live in `%APPDATA%\island`, so they survive updates and uninstalls.
+- Lyrics, covers, logs and config live in `%APPDATA%\lemma`, so they survive updates and uninstalls.
 - The installer isn't code-signed, so Windows SmartScreen shows "unknown publisher" once: More info > Run anyway.
 - Replace the placeholder icons with `npx tauri icon your-logo.png` before you build, if you care about the look.
+
+## Updates
+
+Lemma can check GitHub for a newer version and install it. One-time setup:
+1. Push the project to a GitHub repo (private repos won't work for the check).
+2. Put the repo in `%APPDATA%\lemma\config.json`: `"updateRepo": "your-name/lemma"`, restart Lemma.
+3. To release: bump nothing by hand, just push a tag: `git tag v0.2.0 && git push --tags`. The workflow builds the
+   installer with that version and publishes a GitHub Release with it attached.
+
+Then, 45 seconds after start and every 12 hours, Lemma asks GitHub for the latest release. If it is newer than the
+running version, the tray item **Check for updates** turns into **Update to v0.2.0 (click to install)**; clicking it
+downloads the installer to your temp folder, starts it and quits Lemma so it can be replaced. The installer is
+only ever downloaded from `github.com/<updateRepo>/releases/download/...`. Clicking **Check for updates** when nothing
+is pending checks right away and tells you the result in the tray tooltip. Details go to `%APPDATA%\lemma\update.log`.
+There are no signing keys involved, so the trust is GitHub's HTTPS plus your own repo; releases from a repo you don't
+control would be trusted just the same, so only point `updateRepo` at your own.
 
 ## VLC setup
 
 1. VLC > Tools > Preferences > Show settings: All > Interface > Main interfaces: tick **Web**.
 2. Same tree, Main interfaces > **Lua** > Lua HTTP > set a **Password**. Restart VLC.
-3. Put the same password in `%APPDATA%\island\config.json` (Island writes a template there on first run):
+3. Tell Lemma the password: tray icon > **VLC setup...**, type the password (and the port if you changed it from
+   8080) and press Save. It is stored in `%APPDATA%\lemma\config.json` and used at once, no restart needed.
+   If VLC is running but rejects the password, Lemma also pops up a "VLC needs its password" hint (click it to
+   open the same form), and the player chip in the expanded view reads "VLC password?".
+
+   You can still edit the file by hand while Lemma is closed:
 
    ```json
    { "vlcPort": 8080, "vlcPassword": "your-password" }
    ```
 
-   `ISLAND_VLC_PASSWORD` in the environment overrides the file. Restart Island after editing.
+   `LEMMA_VLC_PASSWORD` in the environment overrides the file (and so the form).
 
 Which source wins: the Windows media session wins ties. VLC takes over when it is playing and the
-system session isn't (or the system has nothing). Island polls `127.0.0.1` only; if VLC isn't
-running or the password is wrong, VLC is silently skipped.
+system session isn't (or the system has nothing). When both are available, the expanded view shows a small
+player chip (e.g. `VLC ⇄`): click it to show the other player. Your choice holds for as long as that player is
+still there; when it closes, the automatic rule applies again. Lemma polls `127.0.0.1` only; if VLC isn't
+running, VLC is silently skipped. A wrong password is reported (hint above) but never blocks the other player.
 
 ## Lyrics
 
-Synced lyrics come from [LRCLIB](https://lrclib.net) (free, no key). For each new track Island looks for:
+Synced lyrics come from [LRCLIB](https://lrclib.net) (free, no key). For each new track Lemma looks for:
 
 1. a `.lrc` next to the music file (VLC only, the only source that gives a file path),
-2. a cached copy in `%APPDATA%\island\lyrics`,
+2. a cached copy in `%APPDATA%\lemma\lyrics`,
 3. otherwise it downloads from LRCLIB and saves `Song.lrc` **next to the music file**. If it can't write
    there (read-only folder, network drive) it saves to the cache folder instead.
 
@@ -100,21 +127,23 @@ Notes:
   `(320 kbps)`, `| Lirik Lagu` and a trailing `Lyrics` is stripped first, and a free-text search handles both
   `Artist - Title` and `Title - Artist`. A hit must be within 3 s of the track's length, so a bare title like
   `Best Part.mp3` can't pick up a different song with the same name. YouTube videos in a browser rarely match.
-- **Nothing showing? Read `%APPDATA%\island\lyrics.log`.** Every track gets a few lines: what it was looked up
+- **Nothing showing? Read `%APPDATA%\lemma\lyrics.log`.** Every track gets a few lines: what it was looked up
   as, each request and its result, and the reason for a miss (`not found`, or `NETWORK/SERVER ERROR: ...`).
   No log file at all means the old build is still running.
 - Only synced lyrics are used; if LRCLIB only has plain text, nothing is shown.
-- Optional keys in `%APPDATA%\island\config.json`: `"lyrics": false` turns the feature (and all lookups) off;
+- Optional keys in `%APPDATA%\lemma\config.json`: `"lyrics": false` turns the feature (and all lookups) off;
   `"lyricsOffsetMs": 500` delays the lyrics by 500 ms (negative shows them earlier). The tray menu changes these live
-  and saves them here (your VLC keys are left alone), so editing the file by hand is only needed while Island is closed.
+  and saves them here (your VLC keys are left alone), so editing the file by hand is only needed while Lemma is closed.
 - A song LRCLIB doesn't have is asked about once per run, not on every poll.
 
 ## Layout
 
 ```
 src/                     React UI
-  Island.tsx             state machine + morphing pill (Motion springs)
+  Lemma.tsx             state machine + morphing pill (Motion springs)
+  viz.ts                 shared listener for live equaliser levels
   useSettings.ts         live settings from the tray
+  useVlcLink.ts, VlcSetup.tsx  VLC password hint and setup form
   accent.ts / useAccent.ts  accent colour from the cover (canvas, 24x24 sample)
   parts.tsx              cover art, equaliser, progress bar, controls
   layout.ts              pill sizes per state, hit-test rect  <- tweak sizes here
@@ -124,16 +153,23 @@ src/                     React UI
   bridge.ts              invoke/listen wrappers (no-ops outside Tauri)
 src-tauri/src/
   gsmtc.rs               Windows media session reader + playback commands (WinRT)
-  win32.rs               overlay window styles, fullscreen detection
-  vlc.rs                 VLC source over its HTTP interface (std-only client, has tests)
+  win32.rs               overlay window styles (and focus on/off for the setup form), fullscreen detection
+  vlc.rs                 VLC source over its HTTP interface, incl. playlist listing (std-only client, has tests)
   lrc.rs                 LRC parser, LRCLIB client (ureq), save-beside-file / cache logic (has tests)
   cover.rs               cover art lookup: iTunes, MusicBrainz/CAA, save-beside-file / cache (has tests)
   coverwork.rs           cover worker thread, mirrors lyrics.rs
   lyrics.rs              lyrics worker thread: lookups off the media thread, pushes results to the UI
+  batch.rs               playlist batch loop (progress, stop) and playlist -> queries (has tests)
+  batchrun.rs            runs a batch in the background from the tray
+  viz.rs                 audio -> equaliser bands: FFT, smoothing (pure, has tests)
+  wasapi.rs              system audio capture (WASAPI loopback), runs only while needed
+  vizrun.rs              capture thread + `viz://bands` events, `set_viz` from the UI
+  updater.rs             GitHub Releases check, version compare, installer download (has tests)
+  updaterun.rs           update check schedule + tray item
   settings.rs            live settings in config.json (tray changes are saved without touching other keys; has tests)
-  paths.rs               %APPDATA%\island
+  paths.rs               %APPDATA%\lemma
   startup.rs             single-instance lock, start-with-Windows (Run key)
-  crash.rs               panic hook + UI error sink -> %APPDATA%\island\crash.log
+  crash.rs               panic hook + UI error sink -> %APPDATA%\lemma\crash.log
   media.rs               media thread: poll both sources, emit on change, Tauri commands
   overlay.rs             placement, click-through hit testing, tray
   model.rs               shared state/command types
@@ -147,11 +183,25 @@ src-tauri/src/
   extrapolates the progress bar itself.
 - The window is a fixed transparent 480x270 canvas. `overlay.rs` tracks the cursor and toggles
   click-through depending on whether it is inside the pill's rectangle (reported by the UI via
-  `set_hit_rect`), and sends `island://over` so the UI knows when to expand.
+  `set_hit_rect`), and sends `lemma://over` so the UI knows when to expand.
 - The cursor check reads the cursor and window rectangle straight from Win32 and ticks every 16 ms only
   when the cursor is within ~120 px of the pill (60 ms otherwise, 250 ms when there is no media), so the
   idle cost is near zero. VLC is skipped for 2 s after any failed request instead of being retried every poll.
 - If you change the canvas size, change it in both `overlay.rs` (`CANVAS_W/H`) and `src/layout.ts`.
+
+## Whole library and retries
+
+Tray > **Lyrics and covers**:
+- **Fetch lyrics for the VLC playlist** / **Fetch covers for the VLC playlist** walk everything in VLC's playlist (local
+  files only) in the background, using the same lookup, matching and save-beside-the-file rules as above. Tracks that
+  already have a `.lrc` / image next to them are skipped instantly. Add your music folder to VLC's playlist first
+  (drag the folder in), keep VLC's web interface on, then click. Progress shows in the tray tooltip; click the item
+  again to stop. Covers take longer (iTunes is limited to about 20 requests a minute). Details go to `lyrics.log` /
+  `covers.log`. In this mode VLC's display name and file name are used for matching (tags aren't read), and VLC's
+  duration still guards against wrong songs. Covers are also saved for tracks that have embedded art (the embedded one
+  is what the island shows).
+- **Retry lyrics and cover for this track** forgets the "not found" memory and asks again, for when LRCLIB or iTunes
+  gained the song, or a lookup failed.
 
 ## Monitor and position
 
@@ -161,10 +211,10 @@ screen edge). Saved as `"monitor"` and `"align"` in `config.json`.
 
 ## Cover art
 
-When the player gives no cover (typical for local files in VLC), Island fetches one, the same way as lyrics:
+When the player gives no cover (typical for local files in VLC), Lemma fetches one, the same way as lyrics:
 
 1. an image next to the music file with the same name: `Song.jpg`, `.jpeg` or `.png`,
-2. a cached copy in `%APPDATA%\island\covers`,
+2. a cached copy in `%APPDATA%\lemma\covers`,
 3. the web: the [iTunes Search API](https://performance-partners.apple.com/search-api) (no key), then
    [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API) + [Cover Art Archive](https://wiki.musicbrainz.org/Cover_Art_Archive/API).
    A hit is saved as `Song.jpg` **next to the music file** (cache folder if that isn't writable). Existing images are never overwritten.
@@ -178,16 +228,20 @@ Notes:
   fills in covers gradually.
 - Deezer isn't used: its developer FAQ says images may not be stored. Apple's and MusicBrainz's terms are also yours to
   check if you care; this is meant for personal use on your own library.
-- Log: `%APPDATA%\island\covers.log`. Tray > **Fetch cover art** (or `"covers": false` in `config.json`) turns it off.
+- Log: `%APPDATA%\lemma\covers.log`. Tray > **Fetch cover art** (or `"covers": false` in `config.json`) turns it off.
 
 ## Crashes
 
-- If the island vanishes or misbehaves, look at `%APPDATA%\island\crash.log`. Rust panics (any thread) and UI render errors land there.
+- If the island vanishes or misbehaves, look at `%APPDATA%\lemma\crash.log`. Rust panics (any thread) and UI render errors land there.
 - The UI is wrapped in an error boundary and remounts itself ~1.5 s after a render error; a panic inside a lyrics lookup is caught and the worker carries on. Release builds no longer abort on panic.
 
 ## Notes
 
 - Cover art is sent to the UI as a base64 data URL with every state event, including seeks.
-- The equaliser is decorative. A real one needs WASAPI loopback capture on the Rust side.
+- The equaliser follows the real audio: Windows' "what you hear" capture (WASAPI loopback) of the default playback
+  device, analysed into four bands (bass, low-mid, high-mid, treble). It only runs while the island is visible and
+  something is playing, so it costs nothing otherwise, and it reconnects when you change the default output.
+  Nothing is recorded or stored; the audio is only used to compute four numbers. Tray > **Live equalizer** turns it off
+  (the bars then use a decorative animation, as they do in the browser demo or if capture fails; `crash.log` says why).
 - Icons in `src-tauri/icons` are placeholders; replace them with `npx tauri icon your-logo.png`.
 - Controls depend on what the source app supports (some browsers ignore seek or previous).

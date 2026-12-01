@@ -12,6 +12,8 @@ export interface MediaState {
   art: string | null;
   /** Identifies the track; lyrics carry the same key. */
   trackKey: string;
+  /** How many players can be shown (system media session, VLC). 2 means the user can switch. */
+  sources: number;
 }
 
 /** One timed lyric line. `t` is ms from the start of the track. */
@@ -29,6 +31,8 @@ export interface Lyrics {
 export interface Settings {
   lyrics: boolean;
   covers: boolean;
+  /** Equalizer follows the real audio (else decorative). */
+  visualizer: boolean;
   /** Positive delays the lyrics, negative shows them earlier. */
   lyricsOffsetMs: number;
 }
@@ -51,4 +55,8 @@ export const EMPTY_STATE: MediaState = {
   durationMs: 0,
   art: null,
   trackKey: "",
+  sources: 0,
 };
+
+/** How VLC's web interface answered last (see `useVlcLink`). */
+export type VlcLink = "ok" | "password" | "down";

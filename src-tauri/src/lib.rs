@@ -1,5 +1,7 @@
 use tauri::Manager;
 
+mod batch;
+mod batchrun;
 mod cover;
 mod coverwork;
 mod crash;
@@ -11,6 +13,12 @@ mod overlay;
 mod paths;
 mod settings;
 mod startup;
+mod updater;
+mod updaterun;
+mod viz;
+mod vizrun;
+#[cfg(windows)]
+mod wasapi;
 mod vlc;
 
 #[cfg(not(windows))]
@@ -31,6 +39,7 @@ pub fn run() {
         .setup(|app| {
             app.manage(settings::Settings::load());
             media::start(app.handle());
+            vizrun::start(app.handle());
             overlay::setup(app)?;
             Ok(())
         })
@@ -40,14 +49,20 @@ pub fn run() {
             media::media_next,
             media::media_prev,
             media::media_seek,
+            media::media_switch_source,
+            media::vlc_link,
+            media::vlc_port,
+            media::vlc_save,
             lyrics::get_lyrics,
             coverwork::get_cover,
             crash::log_ui_error,
             overlay::get_settings,
             overlay::quit_app,
             overlay::volume_step,
+            overlay::set_focusable,
+            vizrun::set_viz,
             overlay::set_hit_rect,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running the island app");
+        .expect("error while running the lemma app");
 }

@@ -1,4 +1,4 @@
-//! User settings, kept in `%APPDATA%\island\config.json` next to the VLC keys.
+//! User settings, kept in `%APPDATA%\lemma\config.json` next to the VLC keys.
 //! Tauri-free so it can be unit-tested. Changes made from the tray are applied live and
 //! written back, leaving every other key in the file (`vlcPort`, `vlcPassword`, ...) untouched.
 
@@ -61,11 +61,15 @@ impl Align {
 pub struct Config {
     pub lyrics: bool,
     pub covers: bool,
+    /// Live equalizer from the system audio (otherwise a decorative animation).
+    pub visualizer: bool,
     /// Positive delays the lyrics, negative shows them earlier.
     pub lyrics_offset_ms: i64,
     /// Name of the monitor the island lives on; `None` is the primary one.
     pub monitor: Option<String>,
     pub align: Align,
+    /// GitHub repo ("owner/name") the update check looks at. Read from config.json, never written by the app.
+    pub update_repo: Option<String>,
 }
 
 impl Default for Config {
@@ -73,9 +77,11 @@ impl Default for Config {
         Self {
             lyrics: true,
             covers: true,
+            visualizer: true,
             lyrics_offset_ms: 0,
             monitor: None,
             align: Align::Center,
+            update_repo: None,
         }
     }
 }
@@ -89,11 +95,22 @@ impl Config {
         if let Some(b) = v.get("covers").and_then(Value::as_bool) {
             c.covers = b;
         }
+        if let Some(b) = v.get("visualizer").and_then(Value::as_bool) {
+            c.visualizer = b;
+        }
         if let Some(o) = v.get("lyricsOffsetMs").and_then(Value::as_i64) {
             c.lyrics_offset_ms = o.clamp(-MAX_OFFSET_MS, MAX_OFFSET_MS);
         }
         if let Some(m) = v.get("monitor").and_then(Value::as_str).filter(|m| !m.is_empty()) {
             c.monitor = Some(m.to_string());
+        }
+        if let Some(r) = v
+            .get("updateRepo")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|r| crate::updater::valid_repo(r))
+        {
+            c.update_repo = Some(r.to_string());
         }
         if let Some(a) = v.get("align").and_then(Value::as_str).and_then(Align::parse) {
             c.align = a;
@@ -106,6 +123,7 @@ impl Config {
         vec![
             ("lyrics", json!(self.lyrics)),
             ("covers", json!(self.covers)),
+            ("visualizer", json!(self.visualizer)),
             ("lyricsOffsetMs", json!(self.lyrics_offset_ms)),
             ("monitor", self.monitor.as_ref().map_or(Value::Null, |m| json!(m))),
             ("align", json!(self.align.key())),
@@ -195,7 +213,7 @@ mod tests {
     use super::*;
 
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("island-settings-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("lemma-settings-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d.join("config.json")
@@ -209,13 +227,27 @@ mod tests {
     #[test]
     fn reads_every_key_and_clamps_the_offset() {
         let c = Config::from_json(&json!({
-            "lyrics": false, "covers": false, "lyricsOffsetMs": 999999,
+            "lyrics": false, "covers": false, "visualizer": false, "lyricsOffsetMs": 999999,
             "monitor": "\\\\.\\DISPLAY2", "align": "right"
         }));
-        assert!(!c.lyrics && !c.covers);
+        assert!(!c.lyrics && !c.covers && !c.visualizer);
         assert_eq!(c.lyrics_offset_ms, 30_000);
         assert_eq!(c.monitor.as_deref(), Some("\\\\.\\DISPLAY2"));
         assert_eq!(c.align, Align::Right);
+    }
+
+    #[test]
+    fn update_repo_is_read_but_only_when_valid_and_never_written() {
+        let c = Config::from_json(&json!({"updateRepo": " me/lemma "}));
+        assert_eq!(c.update_repo.as_deref(), Some("me/lemma"));
+        assert_eq!(Config::from_json(&json!({"updateRepo": "not a repo"})).update_repo, None);
+
+        let path = tmp("repo");
+        fs::write(&path, r#"{"updateRepo": "me/lemma"}"#).unwrap();
+        let s = Settings::from_path(Some(path.clone()));
+        s.update(|c| c.covers = false);
+        let v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(v["updateRepo"], "me/lemma", "saving other settings keeps it");
     }
 
     #[test]

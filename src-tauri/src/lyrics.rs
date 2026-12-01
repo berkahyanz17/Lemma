@@ -1,11 +1,13 @@
 //! Lyrics worker: looks lyrics up off the media thread (the network can be slow)
 //! and pushes the result to the UI.
 
+use std::sync::atomic::Ordering;
 use std::sync::{mpsc, Mutex};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::model::RETRY_EPOCH;
 use crate::lrc::{self, Line, Query, Resolver};
 
 /// What the UI receives. `key` is the track it belongs to (`MediaState.track_key`).
@@ -36,15 +38,21 @@ pub fn start(app: &AppHandle) -> mpsc::Sender<Query> {
             let mut resolver = Resolver::new(lrc::API, dir.as_ref().map(|d| d.join("lyrics")))
                 .with_log(dir.as_ref().map(|d| d.join("lyrics.log")));
             resolver.note(format!(
-                "--- Island {} lyrics worker started ---",
+                "--- Lemma {} lyrics worker started ---",
                 env!("CARGO_PKG_VERSION"),
             ));
+            let mut seen_epoch = RETRY_EPOCH.load(Ordering::Relaxed);
             while let Ok(mut query) = rx.recv() {
                 // Skipping through tracks queues several requests; only the newest matters.
                 while let Ok(newer) = rx.try_recv() {
                     query = newer;
                 }
                 // A bug in one lookup must not end lyrics for the rest of the session.
+                let epoch = RETRY_EPOCH.load(Ordering::Relaxed);
+                if epoch != seen_epoch {
+                    seen_epoch = epoch;
+                    resolver.forget_misses();
+                }
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| resolver.resolve(&query)));
                 let Some(lines) = result.unwrap_or_else(|_| {
                     resolver.note(format!("lookup panicked for {:?}; see crash.log", query.title));
