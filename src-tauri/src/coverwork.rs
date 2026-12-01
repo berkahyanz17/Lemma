@@ -7,7 +7,7 @@ use std::sync::{mpsc, Mutex};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::cover::{self, Endpoints, Resolver};
+use crate::cover::{Endpoints, Resolver};
 use crate::model::RETRY_EPOCH;
 use crate::lrc::Query;
 
