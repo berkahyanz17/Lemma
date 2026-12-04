@@ -17,7 +17,7 @@ export const SIZE: Record<Mode, { w: number; h: number; r: number }> = {
   /** Short hint that VLC wants another password; click to fix. */
   notice: { w: 340, h: 66, r: 33 },
   /** The VLC password form. */
-  setup: { w: 420, h: 216, r: 30 },
+  setup: { w: 420, h: 234, r: 30 },
 };
 
 export interface Rect {

@@ -60,3 +60,10 @@ export const EMPTY_STATE: MediaState = {
 
 /** How VLC's web interface answered last (see `useVlcLink`). */
 export type VlcLink = "ok" | "password" | "down";
+
+/** The library folder (see `LibrarySetup`). */
+export interface LibraryInfo {
+  root: string | null;
+  asked: boolean;
+  reachable: boolean;
+}

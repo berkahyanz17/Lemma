@@ -425,3 +425,23 @@ body {
 .status { font-size: 11.5px; min-height: 15px; }
 .status.good { color: #7bd88f; }
 .status.bad { color: #ff9b9b; }
+
+.steps.plain { list-style: none; padding-left: 0; margin: 0; }
+.steps.plain b { color: var(--ink); font-weight: 600; }
+.setup .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: auto; }
+.fields .save.ghost { background: rgba(255, 255, 255, 0.1); color: var(--ink); }
+.fields .save.ghost:hover, .actions .save.ghost:hover { background: rgba(255, 255, 255, 0.2); }
+.actions .save {
+  height: 30px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--ink);
+  color: #000;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.actions .save.ghost { background: rgba(255, 255, 255, 0.1); color: var(--ink); }
+.save:disabled { opacity: 0.5; cursor: default; }

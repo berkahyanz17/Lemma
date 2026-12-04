@@ -74,6 +74,35 @@ pub fn set_autostart(_on: bool) -> bool {
     false
 }
 
+/// Windows' folder picker, shown through PowerShell (no extra crate). It blocks until the person
+/// picks a folder or cancels. The dialog is owned by a top-most hidden form so it isn't buried
+/// under the always-on-top overlay.
+#[cfg(windows)]
+pub fn pick_folder() -> Option<std::path::PathBuf> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let script = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \
+        Add-Type -AssemblyName System.Windows.Forms; \
+        $owner = New-Object System.Windows.Forms.Form -Property @{TopMost = $true}; \
+        $dialog = New-Object System.Windows.Forms.FolderBrowserDialog; \
+        $dialog.Description = 'Choose the folder for your music library'; \
+        if ($dialog.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) \
+        { [Console]::Out.Write($dialog.SelectedPath) }";
+    let out = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-STA", "-Command", script])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let text = text.trim();
+    (!text.is_empty()).then(|| std::path::PathBuf::from(text))
+}
+
+#[cfg(not(windows))]
+pub fn pick_folder() -> Option<std::path::PathBuf> {
+    None
+}
+
 /// Open a folder in Explorer (creating it first so there is something to open).
 #[cfg(windows)]
 pub fn open_folder(dir: &std::path::Path) {

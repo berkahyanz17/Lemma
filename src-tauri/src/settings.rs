@@ -70,6 +70,12 @@ pub struct Config {
     pub align: Align,
     /// GitHub repo ("owner/name") the update check looks at. Read from config.json, never written by the app.
     pub update_repo: Option<String>,
+    /// The folder the user chose for the library; lyrics and covers go to `<root>\Lemmabase`.
+    pub library_root: Option<PathBuf>,
+    /// The first-launch question about the library folder has been answered (or skipped).
+    pub library_asked: bool,
+    /// Save the Spotify / YouTube Music song that is playing into `<root>\Downloaded` (off by default).
+    pub downloads: bool,
 }
 
 impl Default for Config {
@@ -82,6 +88,9 @@ impl Default for Config {
             monitor: None,
             align: Align::Center,
             update_repo: None,
+            library_root: None,
+            library_asked: false,
+            downloads: false,
         }
     }
 }
@@ -112,6 +121,20 @@ impl Config {
         {
             c.update_repo = Some(r.to_string());
         }
+        if let Some(r) = v
+            .get("libraryRoot")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|r| !r.is_empty())
+        {
+            c.library_root = Some(PathBuf::from(r));
+        }
+        if let Some(b) = v.get("libraryAsked").and_then(Value::as_bool) {
+            c.library_asked = b;
+        }
+        if let Some(b) = v.get("downloads").and_then(Value::as_bool) {
+            c.downloads = b;
+        }
         if let Some(a) = v.get("align").and_then(Value::as_str).and_then(Align::parse) {
             c.align = a;
         }
@@ -127,6 +150,12 @@ impl Config {
             ("lyricsOffsetMs", json!(self.lyrics_offset_ms)),
             ("monitor", self.monitor.as_ref().map_or(Value::Null, |m| json!(m))),
             ("align", json!(self.align.key())),
+            (
+                "libraryRoot",
+                self.library_root.as_ref().map_or(Value::Null, |r| json!(r.to_string_lossy())),
+            ),
+            ("libraryAsked", json!(self.library_asked)),
+            ("downloads", json!(self.downloads)),
         ]
     }
 }
@@ -248,6 +277,39 @@ mod tests {
         s.update(|c| c.covers = false);
         let v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(v["updateRepo"], "me/lemma", "saving other settings keeps it");
+    }
+
+    #[test]
+    fn the_library_folder_is_remembered_and_can_be_cleared() {
+        let path = tmp("library");
+        fs::write(&path, r#"{"vlcPassword": "pw"}"#).unwrap();
+        let s = Settings::from_path(Some(path.clone()));
+        assert_eq!(s.get().library_root, None);
+        assert!(!s.get().library_asked);
+
+        s.update(|c| {
+            c.library_root = Some(PathBuf::from("E:/Music Arch"));
+            c.library_asked = true;
+        });
+        let again = Settings::from_path(Some(path.clone())).get();
+        assert_eq!(again.library_root, Some(PathBuf::from("E:/Music Arch")));
+        assert!(again.library_asked);
+
+        s.update(|c| c.library_root = None);
+        let v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(v.get("libraryRoot").is_none(), "cleared means the key is removed");
+        assert_eq!(v["libraryAsked"], true);
+        assert_eq!(v["vlcPassword"], "pw");
+        assert_eq!(Config::from_json(&json!({"libraryRoot": "  "})).library_root, None);
+    }
+
+    #[test]
+    fn downloads_are_off_until_turned_on_and_stay_saved() {
+        let path = tmp("downloads");
+        let s = Settings::from_path(Some(path.clone()));
+        assert!(!s.get().downloads);
+        s.update(|c| c.downloads = true);
+        assert!(Settings::from_path(Some(path)).get().downloads);
     }
 
     #[test]

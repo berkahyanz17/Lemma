@@ -33,7 +33,7 @@ The accent colour (equaliser, progress bar, active buttons) follows the cover: i
 
 The overlay is click-through everywhere except over the pill, never takes focus, stays out of
 Alt-Tab and the taskbar, and hides itself while a fullscreen app or game is running.
-Tray icon: show/hide, lyrics and cover fetching on/off, live equaliser, lyrics timing, monitor, position, start with Windows, open logs folder, quit.
+Tray icon: show/hide, lyrics and cover fetching on/off, live equaliser, lyrics timing, lyrics and covers (retry, download the whole VLC playlist), monitor, position, library folder, VLC setup, start with Windows, check for updates, open logs folder, quit.
 
 ## Prerequisites (Windows)
 
@@ -64,7 +64,7 @@ No Rust toolchain on the machine? Push the project to GitHub and run **Actions >
 Once installed:
 - Only one Lemma runs at a time; launching it again does nothing.
 - Tray icon > **Start with Windows** adds or removes it from your login items (`HKCU\...\Run`, no admin needed).
-- Lyrics, covers, logs and config live in `%APPDATA%\lemma`, so they survive updates and uninstalls.
+- Config, logs and caches live in `%APPDATA%\lemma`, and your library (lyrics and covers) in the Lemmabase folder you choose on first launch, so both survive updates and uninstalls.
 - The installer isn't code-signed, so Windows SmartScreen shows "unknown publisher" once: More info > Run anyway.
 - Replace the placeholder icons with `npx tauri icon your-logo.png` before you build, if you care about the look.
 
@@ -111,10 +111,16 @@ running, VLC is silently skipped. A wrong password is reported (hint above) but 
 
 Synced lyrics come from [LRCLIB](https://lrclib.net) (free, no key). For each new track Lemma looks for:
 
-1. a `.lrc` next to the music file (VLC only, the only source that gives a file path),
-2. a cached copy in `%APPDATA%\lemma\lyrics`,
-3. otherwise it downloads from LRCLIB and saves `Song.lrc` **next to the music file**. If it can't write
-   there (read-only folder, network drive) it saves to the cache folder instead.
+1. the **library**, `<your folder>\Lemmabase\lyrics\Artist - Title.lrc` (see "Library folder" below),
+2. a `.lrc` next to the music file (VLC only, the only source that gives a file path),
+3. the old cache in `%APPDATA%\lemma\lyrics`,
+4. otherwise it downloads from LRCLIB and saves it **in the library**. With no library folder chosen it saves
+   `Song.lrc` next to the music file as before, and if it can't write there (read-only folder, network drive) the
+   cache folder.
+
+A lookup that fails because of the network or LRCLIB is retried while the song is still playing (after 5 s, 20 s, 60 s
+and 3 min). While a VLC song plays, the next three songs in VLC's playlist are looked up in the background, so their
+lyrics and covers are already stored when they start.
 
 An existing `.lrc` is never overwritten, so you can fix or replace one by hand. Long current lines wrap onto a second line (ellipsis beyond two). Lines show in the peek view
 (under the title) and in the expanded view (previous / current / next).
@@ -166,6 +172,9 @@ src-tauri/src/
   vizrun.rs              capture thread + `viz://bands` events, `set_viz` from the UI
   updater.rs             GitHub Releases check, version compare, installer download (has tests)
   updaterun.rs           update check schedule + tray item
+  kind.rs / download.rs  which items are streamed songs; when a download starts (pure, tested)
+  ytdlp.rs / sha256.rs   yt-dlp driver, checksum-verified install (tested with stubs and a mock server)
+  downloadrun.rs         download worker (tray tooltip, downloads.log)
   settings.rs            live settings in config.json (tray changes are saved without touching other keys; has tests)
   paths.rs               %APPDATA%\lemma
   startup.rs             single-instance lock, start-with-Windows (Run key)
@@ -189,12 +198,60 @@ src-tauri/src/
   idle cost is near zero. VLC is skipped for 2 s after any failed request instead of being retried every poll.
 - If you change the canvas size, change it in both `overlay.rs` (`CANVAS_W/H`) and `src/layout.ts`.
 
+## Library folder
+
+Where Lemma keeps what it downloads. On first launch (after installing) Lemma asks for a folder, for example
+`E:\Music Arch`, with a Browse button. Inside it Lemma creates:
+
+```
+E:\Music Arch\Lemmabase\lyrics\Artist - Title.lrc
+E:\Music Arch\Lemmabase\covers\Artist - Title.jpg
+```
+
+Files are named by artist and title, not by where the music file is, so the same song is reused wherever it lives and
+is looked up offline from then on. Change the folder any time from the tray: **Library folder...** (stored as
+`"libraryRoot"` in `config.json`; the old `Lemmabase` stays where it was, nothing is moved or deleted). Skipping the
+question keeps the previous behaviour (files next to the music, cache in `%APPDATA%\lemma`). Lyrics and covers already
+next to your music files, or in the old cache, are still read; they are just not copied into Lemmabase. If the library
+folder is unreachable (an unplugged drive), Lemma falls back to the old places until it is back, and never creates the
+folder itself.
+
+## Spotify and YouTube Music
+
+**Lyrics.** Spotify and YouTube Music show up in the Windows media session, so they go through the same lookup as
+everything else (library first, then LRCLIB) and are saved in `Lemmabase\lyrics`. Streaming titles are decorated, so
+Lemma adds one more reading: first artist only, and "- Remastered 2011", "- Radio Edit" or "(feat. ...)" removed. The
+cover stays the player's own.
+
+**Saving songs (off by default).** Tray > **Save playing Spotify / YouTube Music songs**. It needs a library folder
+(it asks for one if there is none). After a song has played for about 20 seconds (skipping through a playlist saves
+nothing), Lemma saves it as `<your folder>\Downloaded\Artist - Title.m4a`. Songs already there are skipped, and
+podcasts, ads and anything over 15 minutes are ignored. In a browser, only pages that report an album (YouTube Music
+does, plain YouTube doesn't) or an "Artist - Topic" channel count as music.
+
+How it works: Lemma uses [yt-dlp](https://github.com/yt-dlp/yt-dlp). The first time you turn this on and a song plays,
+Lemma downloads `yt-dlp.exe` (about 18 MB) from the official GitHub release into `%APPDATA%\lemma\tools`, checks it
+against the release's published SHA-256 sum, and runs `yt-dlp -U` once per session to keep it current. It searches
+YouTube for "artist title", keeps the first result whose length is within 4 seconds of the playing song, and saves
+YouTube's own m4a audio (no ffmpeg, so no tags or cover are embedded). Progress is in the tray tooltip; details in
+`%APPDATA%\lemma\downloads.log`. Switching the toggle off stops a download in progress.
+
+Things to know:
+- It is **YouTube's audio, not Spotify's file**: typically 128-160 kbps AAC, and sometimes a different edit than
+  Spotify plays. The length check avoids most wrong songs, not all.
+- Downloading from YouTube is against YouTube's terms of service. Use it for your own personal listening and decide
+  for yourself.
+- YouTube needs a JavaScript runtime to be reliable: install Deno (`winget install DenoLand.Deno`, 2.3 or newer) or
+  Node 22+, then restart Lemma. Without one, downloads may fail or be limited; `downloads.log` says when none is
+  found.
+- Config key: `"downloads": true` in `config.json` (the tray writes it).
+
 ## Whole library and retries
 
 Tray > **Lyrics and covers**:
-- **Fetch lyrics for the VLC playlist** / **Fetch covers for the VLC playlist** walk everything in VLC's playlist (local
-  files only) in the background, using the same lookup, matching and save-beside-the-file rules as above. Tracks that
-  already have a `.lrc` / image next to them are skipped instantly. Add your music folder to VLC's playlist first
+- **Download lyrics for the whole VLC playlist** / **Download covers for the whole VLC playlist** (for offline play)
+  walk everything in VLC's playlist (local files only) in the background, using the same lookup, matching and save
+  rules as above (into the library when one is set). Tracks that are already stored are skipped instantly. Add your music folder to VLC's playlist first
   (drag the folder in), keep VLC's web interface on, then click. Progress shows in the tray tooltip; click the item
   again to stop. Covers take longer (iTunes is limited to about 20 requests a minute). Details go to `lyrics.log` /
   `covers.log`. In this mode VLC's display name and file name are used for matching (tags aren't read), and VLC's
@@ -213,11 +270,13 @@ screen edge). Saved as `"monitor"` and `"align"` in `config.json`.
 
 When the player gives no cover (typical for local files in VLC), Lemma fetches one, the same way as lyrics:
 
-1. an image next to the music file with the same name: `Song.jpg`, `.jpeg` or `.png`,
-2. a cached copy in `%APPDATA%\lemma\covers`,
-3. the web: the [iTunes Search API](https://performance-partners.apple.com/search-api) (no key), then
+1. the library, `<your folder>\Lemmabase\covers\Artist - Title.jpg` (or `.jpeg` / `.png`),
+2. an image next to the music file with the same name: `Song.jpg`, `.jpeg` or `.png`,
+3. a cached copy in `%APPDATA%\lemma\covers`,
+4. the web: the [iTunes Search API](https://performance-partners.apple.com/search-api) (no key), then
    [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API) + [Cover Art Archive](https://wiki.musicbrainz.org/Cover_Art_Archive/API).
-   A hit is saved as `Song.jpg` **next to the music file** (cache folder if that isn't writable). Existing images are never overwritten.
+   A hit is saved **in the library** (with no library folder: as `Song.jpg` next to the music file, cache folder if that
+   isn't writable). Existing images are never overwritten.
 
 Notes:
 - A cover the player provides (embedded art, Spotify, browsers) always wins; the web is only asked when there is none.

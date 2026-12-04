@@ -7,7 +7,12 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::batch;
+use crate::download::Trigger;
+use crate::kind;
+use crate::ytdlp::Song;
 use crate::lrc::Query;
+use crate::schedule::Msg;
 use crate::model::{choose_source, Cmd, MediaState, Source, RETRY_EPOCH, VLC_RELOAD};
 use crate::settings::Settings;
 use crate::vlc::{self, Config as VlcConfig, Vlc};
@@ -47,11 +52,12 @@ pub fn start(app: &AppHandle) {
 
     let lyrics_tx = crate::lyrics::start(app);
     let cover_tx = crate::coverwork::start(app);
+    let download_tx = crate::downloadrun::start(app);
 
     let app = app.clone();
     std::thread::Builder::new()
         .name("media".into())
-        .spawn(move || run(app, rx, lyrics_tx, cover_tx))
+        .spawn(move || run(app, rx, lyrics_tx, cover_tx, download_tx))
         .expect("failed to spawn media thread");
 }
 
@@ -113,7 +119,7 @@ impl Sources {
 
 /// Ask the lyrics worker about a track, once per track (and again if the local file
 /// path turns up a moment after the title does).
-fn request_lyrics(tx: &mpsc::Sender<Query>, s: &MediaState, last_id: &mut String) {
+fn request_lyrics(tx: &mpsc::Sender<Msg>, s: &MediaState, last_id: &mut String) {
     if !s.active || s.title.is_empty() {
         return;
     }
@@ -123,14 +129,14 @@ fn request_lyrics(tx: &mpsc::Sender<Query>, s: &MediaState, last_id: &mut String
         return;
     }
     *last_id = id;
-    let _ = tx.send(Query {
+    let _ = tx.send(Msg::Show(Query {
         key: s.track_key.clone(),
         title: s.title.clone(),
         artist: s.artist.clone(),
         album: s.album.clone(),
         duration_s: s.duration_ms / 1000,
         file: s.file.clone(),
-    });
+    }));
 }
 
 /// The player had no cover for a track on this many polls in a row (about 1.2 s) before we go
@@ -138,7 +144,7 @@ fn request_lyrics(tx: &mpsc::Sender<Query>, s: &MediaState, last_id: &mut String
 const COVER_PATIENCE_POLLS: u32 = 3;
 
 /// Ask the cover worker about a track whose player gives no art, once per track.
-fn request_cover(tx: &mpsc::Sender<Query>, s: &MediaState, last_id: &mut String, patience: &mut (String, u32)) {
+fn request_cover(tx: &mpsc::Sender<Msg>, s: &MediaState, last_id: &mut String, patience: &mut (String, u32)) {
     if !s.active || s.title.is_empty() || s.art.is_some() {
         *patience = (String::new(), 0);
         return;
@@ -156,21 +162,55 @@ fn request_cover(tx: &mpsc::Sender<Query>, s: &MediaState, last_id: &mut String,
         return;
     }
     *last_id = id;
-    let _ = tx.send(Query {
+    let _ = tx.send(Msg::Show(Query {
         key: s.track_key.clone(),
         title: s.title.clone(),
         artist: s.artist.clone(),
         album: s.album.clone(),
         duration_s: s.duration_ms / 1000,
         file: s.file.clone(),
-    });
+    }));
+}
+
+/// How many of the next playlist tracks get their lyrics and covers looked up ahead of time.
+const PREFETCH_AHEAD: usize = 3;
+
+/// With VLC playing a local file, look up the next few playlist tracks now (once per track), so
+/// their lyrics and covers are already stored when they start.
+fn warm_next(
+    vlc: &Vlc,
+    s: &MediaState,
+    current: Source,
+    wanted: &crate::settings::Config,
+    senders: (&mpsc::Sender<Msg>, &mpsc::Sender<Msg>),
+    last_key: &mut String,
+) {
+    if current != Source::Vlc || !s.active || s.track_key.is_empty() || !(wanted.lyrics || wanted.covers) {
+        return;
+    }
+    // The file path turns up a moment after the title; try again on a later poll.
+    let Some(file) = &s.file else { return };
+    if *last_key == s.track_key {
+        return;
+    }
+    *last_key = s.track_key.clone();
+    let Some(items) = vlc.playlist() else { return };
+    for q in batch::upcoming(&items, file, PREFETCH_AHEAD) {
+        if wanted.lyrics {
+            let _ = senders.0.send(Msg::Warm(q.clone()));
+        }
+        if wanted.covers {
+            let _ = senders.1.send(Msg::Warm(q));
+        }
+    }
 }
 
 fn run(
     app: AppHandle,
     rx: mpsc::Receiver<Cmd>,
-    lyrics_tx: mpsc::Sender<Query>,
-    cover_tx: mpsc::Sender<Query>,
+    lyrics_tx: mpsc::Sender<Msg>,
+    cover_tx: mpsc::Sender<Msg>,
+    download_tx: mpsc::Sender<Song>,
 ) {
     // The system reader owns WinRT objects, so this is created and used on this thread only.
     let mut reader = Sources::new();
@@ -179,6 +219,9 @@ fn run(
     let mut last_lyrics_id = String::new();
     let mut last_cover_id = String::new();
     let mut cover_patience = (String::new(), 0u32);
+    let mut last_warm_key = String::new();
+    let mut trigger = Trigger::default();
+    let mut last_poll = Instant::now();
     let mut seen_epoch = RETRY_EPOCH.load(Ordering::Relaxed);
     let mut seen_vlc = VLC_RELOAD.load(Ordering::Relaxed);
 
@@ -215,6 +258,7 @@ fn run(
             seen_epoch = epoch;
             last_lyrics_id.clear();
             last_cover_id.clear();
+            last_warm_key.clear();
             cover_patience = (String::new(), 0);
         }
         let wanted = app.state::<Settings>().get();
@@ -224,6 +268,30 @@ fn run(
         if wanted.covers {
             request_cover(&cover_tx, &next, &mut last_cover_id, &mut cover_patience);
         }
+        // Streamed songs (Spotify, YouTube Music) are saved once they've played for a while.
+        let dt = last_poll.elapsed();
+        last_poll = Instant::now();
+        if wanted.downloads {
+            let secs = next.duration_ms / 1000;
+            let eligible = next.active && kind::downloadable(&next.app, &next.title, &next.artist, &next.album, secs);
+            if trigger.tick(&next.track_key, eligible, next.playing, dt) {
+                let _ = download_tx.send(Song {
+                    title: next.title.clone(),
+                    artist: next.artist.clone(),
+                    duration_s: secs,
+                });
+            }
+        } else {
+            trigger.reset();
+        }
+        warm_next(
+            &reader.vlc,
+            &next,
+            reader.current,
+            &wanted,
+            (&lyrics_tx, &cover_tx),
+            &mut last_warm_key,
+        );
         if !changed(&last, &next, last_emit) {
             continue;
         }

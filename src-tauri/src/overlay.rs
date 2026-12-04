@@ -335,6 +335,15 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let update = MenuItem::with_id(app, "update", crate::updaterun::CHECK_TEXT, true, None::<&str>)?;
     crate::updaterun::start(&handle, update.clone());
     let vlc_setup = MenuItem::with_id(app, "vlc-setup", "VLC setup...", true, None::<&str>)?;
+    let downloads = CheckMenuItem::with_id(
+        app,
+        "downloads",
+        "Save playing Spotify / YouTube Music songs",
+        true,
+        config.downloads,
+        None::<&str>,
+    )?;
+    let library_folder = MenuItem::with_id(app, "library-folder", "Library folder...", true, None::<&str>)?;
     let logs = MenuItem::with_id(app, "logs", "Open logs folder", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(
@@ -351,6 +360,8 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
             &monitor,
             &align,
             &PredefinedMenuItem::separator(app)?,
+            &downloads,
+            &library_folder,
             &vlc_setup,
             &autostart,
             &update,
@@ -389,6 +400,22 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                     let c = apply(app, |c| c.visualizer = want);
                     let _ = viz.set_checked(c.visualizer);
                 }
+                "downloads" => {
+                    let want = !app.state::<Settings>().get().downloads;
+                    let root = app.state::<Settings>().get().library_root;
+                    if want && crate::library::downloaded_dir(root.as_deref()).is_none() {
+                        // Downloads need a library folder: ask for one instead.
+                        let _ = downloads.set_checked(false);
+                        app.state::<OverlayState>().user_hidden.store(false, Ordering::Relaxed);
+                        let _ = app.emit("lemma://setup", "library");
+                    } else {
+                        let c = apply(app, |c| c.downloads = want);
+                        let _ = downloads.set_checked(c.downloads);
+                        if !c.downloads {
+                            crate::downloadrun::cancel();
+                        }
+                    }
+                }
                 "earlier" => nudge(-OFFSET_STEP_MS),
                 "later" => nudge(OFFSET_STEP_MS),
                 "reset" => {
@@ -418,10 +445,11 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 "batch-covers" => {
                     crate::batchrun::toggle(app, Job::Covers, fetch_covers.clone(), fetch_lyrics.clone());
                 }
-                "vlc-setup" => {
+                "vlc-setup" | "library-folder" => {
                     // Make sure the island is on screen, then ask the UI to open the form.
                     app.state::<OverlayState>().user_hidden.store(false, Ordering::Relaxed);
-                    let _ = app.emit("lemma://setup", ());
+                    let kind = if event.id.as_ref() == "vlc-setup" { "vlc" } else { "library" };
+                    let _ = app.emit("lemma://setup", kind);
                 }
                 "update" => crate::updaterun::click(app, update.clone()),
                 "autostart" => {

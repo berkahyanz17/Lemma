@@ -9,9 +9,10 @@ import { useCover } from "./useCover";
 import { useLyricIndex, useLyrics } from "./useLyrics";
 import { useSettings } from "./useSettings";
 import { useVlcLink } from "./useVlcLink";
+import { LibrarySetup } from "./LibrarySetup";
 import { VlcSetup } from "./VlcSetup";
 import { useMedia, type MediaApi } from "./useMedia";
-import type { VlcLink } from "./types";
+import type { LibraryInfo, VlcLink } from "./types";
 
 const SPRING = { type: "spring", stiffness: 420, damping: 34, mass: 0.8 } as const;
 /** How long the pill pops open on a new track or play/pause change. */
@@ -35,6 +36,7 @@ export default function Lemma() {
   const [pinned, setPinned] = usePersisted("lemma.pinned", false);
   const [showLyrics, setShowLyrics] = usePersisted("lemma.showLyrics", true);
   const [setupOpen, setSetupOpen] = useState(false);
+  const [setupKind, setSetupKind] = useState<"vlc" | "library">("vlc");
   const [notice, setNotice] = useState(false);
   const vlcLink = useVlcLink();
   const leaveTimer = useRef<number | undefined>(undefined);
@@ -51,7 +53,27 @@ export default function Lemma() {
   useEffect(() => on<boolean>("lemma://over", setOver), [setOver]);
 
   // The tray's "VLC setup..." item.
-  useEffect(() => on("lemma://setup", () => setSetupOpen(true)), []);
+  useEffect(
+    () =>
+      on<string | null>("lemma://setup", (kind) => {
+        setSetupKind(kind === "library" ? "library" : "vlc");
+        setSetupOpen(true);
+      }),
+    [],
+  );
+
+  // First launch: ask where the library lives (once; skipping is remembered).
+  useEffect(() => {
+    let stale = false;
+    void call<LibraryInfo>("library_get").then((i) => {
+      if (stale || !i || i.asked) return;
+      setSetupKind("library");
+      setSetupOpen(true);
+    });
+    return () => {
+      stale = true;
+    };
+  }, []);
 
   // The form types text, so the overlay must be allowed to take keyboard focus while it is open.
   useEffect(() => {
@@ -152,7 +174,10 @@ export default function Lemma() {
   const s = SIZE[mode];
   const hidden = mode === "hidden";
 
-  const openSetup = () => setSetupOpen(true);
+  const openSetup = () => {
+    setSetupKind("vlc");
+    setSetupOpen(true);
+  };
   const status = state.playing ? <Equalizer playing /> : <PauseGlyph />;
   const controls = { toggle, next, prev, seek };
   const toggles = {
@@ -235,7 +260,8 @@ export default function Lemma() {
         </Layer>
 
         <Layer show={mode === "setup"} w={SIZE.setup.w} h={SIZE.setup.h}>
-          {setupOpen ? <VlcSetup link={vlcLink} onClose={() => setSetupOpen(false)} /> : null}
+          {setupOpen && setupKind === "library" ? <LibrarySetup onClose={() => setSetupOpen(false)} /> : null}
+          {setupOpen && setupKind === "vlc" ? <VlcSetup link={vlcLink} onClose={() => setSetupOpen(false)} /> : null}
         </Layer>
       </motion.div>
     </div>

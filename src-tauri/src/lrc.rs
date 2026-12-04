@@ -3,9 +3,11 @@
 //! Pure logic with no Tauri types, so it is unit-tested against a mock server.
 //!
 //! Lookup order for a track:
-//!   1. a `.lrc` next to the music file (VLC only: the only source with a file path)
-//!   2. Lemma's cache folder, `%APPDATA%\lemma\lyrics`
-//!   3. LRCLIB; a hit is saved next to the music file, or into the cache if that fails
+//!   1. the library, `<root>\Lemmabase\lyrics` (when the user chose a library folder)
+//!   2. a `.lrc` next to the music file (VLC only: the only source with a file path)
+//!   3. Lemma's old cache folder, `%APPDATA%\lemma\lyrics`
+//!   4. LRCLIB; a hit is saved into the library, or (with no library folder) next to the music
+//!      file, or into the old cache if that fails
 //!
 //! Every lookup is written to `%APPDATA%\lemma\lyrics.log`, including why it failed.
 
@@ -325,6 +327,60 @@ fn rank(p: &Plan) -> u8 {
     }
 }
 
+/// Streaming services decorate titles: "Song - Remastered 2011", "Song - Radio Edit",
+/// "Song (feat. X)". Drop that tail so the lookup matches the plain recording.
+pub fn simplify_title(title: &str) -> String {
+    fn tail_like(text: &str) -> bool {
+        let l = text.to_lowercase();
+        ["single version", "radio edit", "album version"].iter().any(|p| l.contains(p))
+            || l.split(|c: char| !c.is_alphanumeric()).any(|w| {
+                w.starts_with("remaster") || ["live", "feat", "featuring", "ft", "mono", "stereo"].contains(&w)
+            })
+    }
+    let mut t = clean(strip_audio_ext(title.trim()));
+    // " - Remastered 2011" style tail
+    if let Some((head, tail)) = t.rsplit_once(" - ") {
+        if !head.trim().is_empty() && tail_like(tail) {
+            t = head.trim().to_string();
+        }
+    }
+    // "(feat. X)" / "[Remastered]" groups
+    let mut out = String::new();
+    let mut rest = t.as_str();
+    while let Some(i) = rest.find(|c: char| c == '(' || c == '[') {
+        out.push_str(&rest[..i]);
+        let open = &rest[i..];
+        let close = if open.starts_with('(') { ')' } else { ']' };
+        match open.find(close) {
+            Some(j) => {
+                if !tail_like(&open[1..j]) {
+                    out.push_str(&open[..=j]);
+                }
+                rest = &open[j + 1..];
+            }
+            None => {
+                out.push_str(open);
+                rest = "";
+            }
+        }
+    }
+    out.push_str(rest);
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// "A, B", "A & B", "A; B", "A feat. B" -> "A". Only used as an extra reading.
+pub fn first_artist(artist: &str) -> String {
+    let a = clean_artist(artist);
+    let lower = a.to_lowercase();
+    let mut cut = a.len();
+    for sep in [", ", " & ", "; ", " feat. ", " feat ", " ft. ", " x ", " and "] {
+        if let Some(i) = lower.find(sep) {
+            cut = cut.min(i);
+        }
+    }
+    a[..cut].trim().to_string()
+}
+
 /// Every reasonable reading of a track, best first: the tags, the file name (VLC only),
 /// and the title tag on its own (its text often holds "Artist - Title" while the artist
 /// tag holds the uploader). Duplicates are dropped.
@@ -344,6 +400,12 @@ pub fn plans(title: &str, artist: &str, file: Option<&Path>) -> Vec<Plan> {
     }
     if tagged {
         add(plan(title, ""), "title tag");
+        // Streaming metadata: first artist only, version suffixes dropped.
+        let t = simplify_title(title);
+        let a = first_artist(artist);
+        if !t.is_empty() && !a.is_empty() {
+            add(plan(&t, &a), "simplified");
+        }
     }
     all.sort_by_key(rank); // stable: ties keep the order above
     all
@@ -545,20 +607,34 @@ fn pick(items: &[Value], duration_s: u64) -> Option<String> {
 
 pub struct Resolver {
     api: Api,
+    /// `<root>\Lemmabase\lyrics`, when a library folder is set (it can change while running).
+    store: Option<PathBuf>,
     cache_dir: Option<PathBuf>,
     log: Option<PathBuf>,
     /// Tracks the server definitively has nothing for, so each is asked about once per run.
     misses: HashSet<String>,
+    /// Set by `resolve`: the last call went to the network.
+    pub used_network: bool,
+    /// Set by `resolve`: the last call failed because of the network or server (worth retrying).
+    pub failed: bool,
 }
 
 impl Resolver {
     pub fn new(api_base: &str, cache_dir: Option<PathBuf>) -> Self {
         Self {
             api: Api::new(api_base),
+            store: None,
             cache_dir,
             log: None,
             misses: HashSet::new(),
+            used_network: false,
+            failed: false,
         }
+    }
+
+    /// Where the library keeps lyrics (`None`: no library folder).
+    pub fn set_store(&mut self, dir: Option<PathBuf>) {
+        self.store = dir;
     }
 
     /// Write a line per lookup step to this file (see `note`).
@@ -580,6 +656,8 @@ impl Resolver {
     }
 
     pub fn resolve(&mut self, q: &Query) -> Option<Vec<Line>> {
+        self.used_network = false;
+        self.failed = false;
         let plans = plans(&q.title, &q.artist, q.file.as_deref());
         if plans.is_empty() {
             return None;
@@ -603,9 +681,16 @@ impl Resolver {
 
         let beside = q.file.as_ref().map(|f| f.with_extension("lrc"));
         let cached = self.cache_path(&plans[0].name);
-        for (path, what) in beside
+        // Every reading of the track is tried in the library: the file may have been stored
+        // under the name the file gave it, or the name the tags gave it.
+        let stored: Vec<PathBuf> = match &self.store {
+            Some(dir) => plans.iter().map(|p| store_path(dir, &p.name)).collect(),
+            None => Vec::new(),
+        };
+        for (path, what) in stored
             .iter()
-            .map(|p| (p, ".lrc next to the file"))
+            .map(|p| (p, "the library"))
+            .chain(beside.iter().map(|p| (p, ".lrc next to the file")))
             .chain(cached.iter().map(|p| (p, "cached copy")))
         {
             if let Some(lines) = read_lrc(path) {
@@ -618,6 +703,7 @@ impl Resolver {
             self.note("  skipped: already looked up this run, nothing found");
             return None;
         }
+        self.used_network = true;
         let fetched = self.api.fetch_any(&plans, q.album.trim(), q.duration_s);
         for step in self.api.take_steps() {
             self.note(format!("  {step}"));
@@ -630,7 +716,10 @@ impl Resolver {
                     self.note("  result: server returned lyrics that couldn't be parsed");
                     return None;
                 }
-                let saved = save(beside.as_deref(), cached.as_deref(), &text);
+                let saved = match self.store.as_deref() {
+                    Some(dir) => save_in_store(dir, &plans[0].name, &text, beside.as_deref(), cached.as_deref()),
+                    None => save(beside.as_deref(), cached.as_deref(), &text),
+                };
                 self.note(format!("  result: FOUND, {} lines, {saved}", lines.len()));
                 Some(lines)
             }
@@ -640,7 +729,8 @@ impl Resolver {
                 None
             }
             Fetch::Failed(why) => {
-                self.note(format!("  result: NETWORK/SERVER ERROR, will retry next time: {why}"));
+                self.failed = true;
+                self.note(format!("  result: NETWORK/SERVER ERROR, will retry: {why}"));
                 None
             }
         }
@@ -649,6 +739,24 @@ impl Resolver {
     fn cache_path(&self, name: &str) -> Option<PathBuf> {
         let dir = self.cache_dir.as_ref()?;
         Some(dir.join(format!("{}.lrc", sanitize(name))))
+    }
+}
+
+/// `<library lyrics folder>\Artist - Title.lrc`
+fn store_path(dir: &Path, name: &str) -> PathBuf {
+    dir.join(format!("{}.lrc", sanitize(name)))
+}
+
+/// Save into the library. If that fails (unplugged drive, no permission) fall back to the
+/// old places so the lyrics are not lost.
+fn save_in_store(dir: &Path, name: &str, text: &str, beside: Option<&Path>, cached: Option<&Path>) -> String {
+    let path = store_path(dir, name);
+    match write_new(&path, text) {
+        Ok(()) => format!("saved in the library: {}", path.display()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            format!("{} already exists, left untouched", path.display())
+        }
+        Err(e) => format!("couldn't write to the library ({e}); {}", save(beside, cached, text)),
     }
 }
 
@@ -825,6 +933,22 @@ mod tests {
         assert_eq!(c("夜に駆ける - YOASOBI.mp3"), "夜に駆ける - YOASOBI");
         assert_eq!(c("Lyrics.mp3"), "Lyrics"); // never reduce a name to nothing
         assert_eq!(c("Unclosed (bracket.mp3"), "Unclosed (bracket");
+    }
+
+    #[test]
+    fn streaming_titles_and_artists_simplify() {
+        assert_eq!(simplify_title("Hey Jude - Remastered 2015"), "Hey Jude");
+        assert_eq!(simplify_title("Song (feat. Someone)"), "Song");
+        assert_eq!(simplify_title("Song - Radio Edit"), "Song");
+        assert_eq!(simplify_title("Alive (Spanish Version)"), "Alive (Spanish Version)");
+        assert_eq!(simplify_title("Plain"), "Plain");
+        assert_eq!(first_artist("Lorde, Bleachers"), "Lorde");
+        assert_eq!(first_artist("A & B"), "A");
+        assert_eq!(first_artist("Solo Artist"), "Solo Artist");
+        let p = plans("Hey Jude - Remastered 2015", "The Beatles, Someone", None);
+        assert!(p.iter().any(|x| x.source == "simplified" && x.name == "The Beatles - Hey Jude"));
+        // nothing extra when the tags are already plain
+        assert!(!plans("Plain", "Solo", None).iter().any(|x| x.source == "simplified"));
     }
 
     #[test]
@@ -1138,6 +1262,78 @@ mod tests {
         let n = log.lock().unwrap().len();
         assert!(Resolver::new(&base, Some(dir.join("cache"))).resolve(&query(None)).is_some());
         assert_eq!(log.lock().unwrap().len(), n);
+    }
+
+    #[test]
+    fn with_a_library_lyrics_go_there_and_not_beside_the_file() {
+        let dir = tmp("lib");
+        let store = dir.join("Lemmabase").join("lyrics");
+        fs::create_dir_all(&store).unwrap();
+        let file = dir.join("music").join("My Song.mp3");
+        fs::create_dir_all(dir.join("music")).unwrap();
+        let (base, log) = serve(vec![("/api/get", 200, hit(200.0, Some(SYNCED)).to_string())]);
+
+        let mut r = Resolver::new(&base, Some(dir.join("cache")));
+        r.set_store(Some(store.clone()));
+        assert!(r.resolve(&query(Some(file.clone()))).is_some());
+        assert!(r.used_network && !r.failed);
+        assert_eq!(fs::read_to_string(store.join("Band - Song.lrc")).unwrap(), SYNCED);
+        assert!(!dir.join("music").join("My Song.lrc").exists(), "nothing is written beside the file");
+        assert!(!dir.join("cache").exists());
+        let n = log.lock().unwrap().len();
+
+        // next run, same song from a different folder: found in the library, no request
+        let mut r2 = Resolver::new(&base, None);
+        r2.set_store(Some(store));
+        assert!(r2.resolve(&query(Some(dir.join("elsewhere").join("copy.mp3")))).is_some());
+        assert!(!r2.used_network);
+        assert_eq!(log.lock().unwrap().len(), n);
+    }
+
+    #[test]
+    fn the_library_is_found_under_any_reading_of_the_track() {
+        // stored while the file was untagged (named after the file name), played later with tags
+        let dir = tmp("libreading");
+        let store = dir.join("lyrics");
+        fs::create_dir_all(&store).unwrap();
+        fs::write(store.join("Joji - Afterthought.lrc"), SYNCED).unwrap();
+        let (base, log) = serve(vec![]);
+        let mut r = Resolver::new(&base, None);
+        r.set_store(Some(store));
+        let q = Query {
+            key: "t".into(),
+            title: "Afterthought".into(),
+            artist: "Some Uploader".into(),
+            album: String::new(),
+            duration_s: 214,
+            file: Some(dir.join("Joji - Afterthought.mp3")),
+        };
+        assert!(r.resolve(&q).is_some());
+        assert!(log.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_library_that_cannot_be_written_falls_back_to_the_old_places() {
+        let dir = tmp("libbroken");
+        let (base, _) = serve(vec![("/api/get", 200, hit(200.0, Some(SYNCED)).to_string())]);
+        let mut r = Resolver::new(&base, Some(dir.join("cache")));
+        r.set_store(Some(dir.join("unplugged").join("Lemmabase").join("lyrics")));
+        assert!(r.resolve(&query(None)).is_some());
+        assert!(dir.join("cache").join("Band - Song.lrc").exists());
+    }
+
+    #[test]
+    fn network_failure_is_flagged_for_a_retry_but_a_miss_is_not() {
+        let mut offline = Resolver::new(&dead_base(), None);
+        assert!(offline.resolve(&query(None)).is_none());
+        assert!(offline.used_network && offline.failed);
+
+        let (base, _) = serve(vec![]);
+        let mut r = Resolver::new(&base, None);
+        assert!(r.resolve(&query(None)).is_none());
+        assert!(r.used_network && !r.failed, "not found is final, not a failure");
+        r.resolve(&query(None)); // remembered miss: no request at all
+        assert!(!r.used_network && !r.failed);
     }
 
     #[test]

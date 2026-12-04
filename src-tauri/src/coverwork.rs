@@ -3,13 +3,16 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::{mpsc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::cover::{Endpoints, Resolver};
+use crate::library;
 use crate::model::RETRY_EPOCH;
-use crate::lrc::Query;
+use crate::schedule::{Msg, Queue, Wait};
+use crate::settings::Settings;
 
 /// What the UI receives. `key` is the track it belongs to (`MediaState.track_key`).
 #[derive(Clone, Serialize)]
@@ -26,12 +29,12 @@ pub struct CoverHandle {
 
 /// Register state and start the worker. Returns the sender for lookup requests.
 /// Whether covers are wanted is decided by the sender (see `media.rs`), so the setting can change live.
-pub fn start(app: &AppHandle) -> mpsc::Sender<Query> {
+pub fn start(app: &AppHandle) -> mpsc::Sender<Msg> {
     app.manage(CoverHandle {
         latest: Mutex::new(None),
     });
 
-    let (tx, rx) = mpsc::channel::<Query>();
+    let (tx, rx) = mpsc::channel::<Msg>();
     let app = app.clone();
     std::thread::Builder::new()
         .name("cover".into())
@@ -41,32 +44,62 @@ pub fn start(app: &AppHandle) -> mpsc::Sender<Query> {
                 .with_log(dir.as_ref().map(|d| d.join("covers.log")));
             resolver.note(format!("--- Lemma {} cover worker started ---", env!("CARGO_PKG_VERSION")));
             let mut seen_epoch = RETRY_EPOCH.load(Ordering::Relaxed);
-            while let Ok(mut query) = rx.recv() {
-                // Skipping through tracks queues several requests; only the newest matters.
-                while let Ok(newer) = rx.try_recv() {
-                    query = newer;
+            let mut queue = Queue::new();
+            loop {
+                let timeout = match queue.wait(Instant::now()) {
+                    Wait::Idle => Duration::from_secs(3600),
+                    Wait::Now => Duration::ZERO,
+                    Wait::For(d) => d,
+                };
+                match rx.recv_timeout(timeout) {
+                    Ok(msg) => queue.push(msg),
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 }
+                while let Ok(msg) = rx.try_recv() {
+                    queue.push(msg);
+                }
+                let Some(task) = queue.next(Instant::now()) else {
+                    continue;
+                };
+
+                let cfg = app.state::<Settings>().get();
+                if !cfg.covers {
+                    queue.clear();
+                    continue;
+                }
+                resolver.set_store(library::dirs_for(cfg.library_root.as_deref()).map(|d| d.covers));
                 let epoch = RETRY_EPOCH.load(Ordering::Relaxed);
                 if epoch != seen_epoch {
                     seen_epoch = epoch;
                     resolver.forget_misses();
                 }
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| resolver.resolve(&query)));
-                let Some(found) = result.unwrap_or_else(|_| {
-                    resolver.note(format!("lookup panicked for {:?}; see crash.log", query.title));
-                    None
-                }) else {
-                    continue;
-                };
-                let payload = Payload {
-                    key: query.key,
-                    art: found.data_url(),
-                };
-                let handle = app.state::<CoverHandle>();
-                if let Ok(mut slot) = handle.latest.lock() {
-                    *slot = Some(payload.clone());
+
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| resolver.resolve(&task.query)));
+                match result {
+                    Ok(Some(found)) => {
+                        if task.show {
+                            let payload = Payload {
+                                key: task.query.key.clone(),
+                                art: found.data_url(),
+                            };
+                            let handle = app.state::<CoverHandle>();
+                            if let Ok(mut slot) = handle.latest.lock() {
+                                *slot = Some(payload.clone());
+                            }
+                            let _ = app.emit("cover://update", payload);
+                        }
+                    }
+                    Ok(None) => {
+                        if task.show && resolver.failed {
+                            queue.retry_later(task.query.clone(), task.attempt, Instant::now());
+                        }
+                    }
+                    Err(_) => resolver.note(format!("lookup panicked for {:?}; see crash.log", task.query.title)),
                 }
-                let _ = app.emit("cover://update", payload);
+                if !task.show && resolver.used_network {
+                    queue.pause_warm(Instant::now());
+                }
             }
         })
         .expect("failed to spawn cover thread");

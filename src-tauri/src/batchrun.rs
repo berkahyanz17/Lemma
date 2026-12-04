@@ -5,11 +5,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tauri::menu::MenuItem;
-use tauri::{AppHandle, Wry};
+use tauri::{AppHandle, Manager, Wry};
 
 use crate::batch;
 use crate::cover::{self, Endpoints};
+use crate::library;
 use crate::lrc;
+use crate::settings::Settings;
 use crate::vlc::{Config as VlcConfig, Vlc};
 
 pub const TRAY_ID: &str = "lemma";
@@ -29,8 +31,8 @@ pub enum Job {
 impl Job {
     pub fn idle_text(self) -> &'static str {
         match self {
-            Job::Lyrics => "Fetch lyrics for the VLC playlist",
-            Job::Covers => "Fetch covers for the VLC playlist",
+            Job::Lyrics => "Download lyrics for the whole VLC playlist",
+            Job::Covers => "Download covers for the whole VLC playlist",
         }
     }
 
@@ -84,6 +86,7 @@ fn run(app: &AppHandle, job: Job, mine: &MenuItem<Wry>) {
     let queries = batch::queries(&items);
     let dir = crate::paths::app_dir();
     let noun = job.noun();
+    let store = library::dirs_for(app.state::<Settings>().get().library_root.as_deref());
 
     let progress = |done: usize, total: usize, found: usize| {
         tooltip(app, &format!("Lemma: {noun} {done}/{total} ({found} found)"));
@@ -94,12 +97,14 @@ fn run(app: &AppHandle, job: Job, mine: &MenuItem<Wry>) {
         Job::Lyrics => {
             let mut r = lrc::Resolver::new(lrc::API, dir.as_ref().map(|d| d.join("lyrics")))
                 .with_log(dir.as_ref().map(|d| d.join("lyrics.log")));
+            r.set_store(store.map(|d| d.lyrics));
             r.note(format!("--- batch: lyrics for {} playlist tracks ---", queries.len()));
             batch::run(&queries, &STOP, LYRICS_GAP, |q| r.resolve(q).is_some(), progress)
         }
         Job::Covers => {
             let mut r = cover::Resolver::new(Endpoints::default(), dir.as_ref().map(|d| d.join("covers")))
                 .with_log(dir.as_ref().map(|d| d.join("covers.log")));
+            r.set_store(store.map(|d| d.covers));
             r.note(format!("--- batch: covers for {} playlist tracks ---", queries.len()));
             // The cover resolver already waits between web requests.
             batch::run(&queries, &STOP, Duration::ZERO, |q| r.resolve(q).is_some(), progress)

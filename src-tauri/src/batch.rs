@@ -36,6 +36,15 @@ pub fn queries(items: &[PlaylistItem]) -> Vec<Query> {
         .collect()
 }
 
+/// The `n` playlist items after the one that is playing, as lookup requests, so their lyrics and
+/// covers are ready before they start. Empty when the playing file isn't in the list.
+pub fn upcoming(items: &[PlaylistItem], playing: &Path, n: usize) -> Vec<Query> {
+    match items.iter().position(|i| i.path == playing) {
+        Some(at) => queries(&items[at + 1..items.len().min(at + 1 + n)]),
+        None => Vec::new(),
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Summary {
     pub total: usize,
@@ -104,6 +113,17 @@ mod tests {
         assert_eq!(qs[2].title, "Weird.name.v2", "only real audio extensions are stripped");
         assert!(qs.iter().all(|q| q.artist.is_empty()));
         assert_ne!(qs[0].key, qs[1].key);
+    }
+
+    #[test]
+    fn upcoming_are_the_next_few_after_the_playing_one() {
+        let items: Vec<PlaylistItem> = (0..6).map(|i| item(&format!("S{i}"), 100, &format!("C:/M/{i}.mp3"))).collect();
+        let titles = |qs: Vec<Query>| qs.into_iter().map(|q| q.title).collect::<Vec<_>>();
+        assert_eq!(titles(upcoming(&items, Path::new("C:/M/1.mp3"), 3)), ["S2", "S3", "S4"]);
+        assert_eq!(titles(upcoming(&items, Path::new("C:/M/4.mp3"), 3)), ["S5"], "stops at the end of the list");
+        assert!(upcoming(&items, Path::new("C:/M/5.mp3"), 3).is_empty());
+        assert!(upcoming(&items, Path::new("C:/M/other.mp3"), 3).is_empty(), "unknown file: nothing guessed");
+        assert!(upcoming(&[], Path::new("C:/M/1.mp3"), 3).is_empty());
     }
 
     #[test]

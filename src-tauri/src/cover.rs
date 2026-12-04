@@ -411,20 +411,34 @@ fn lucene(s: &str) -> String {
 
 pub struct Resolver {
     web: Web,
+    /// `<root>\Lemmabase\covers`, when a library folder is set (it can change while running).
+    store: Option<PathBuf>,
     cache_dir: Option<PathBuf>,
     log: Option<PathBuf>,
     /// Tracks nobody has a cover for, so each is asked about once per run.
     misses: HashSet<String>,
+    /// Set by `resolve`: the last call went to the network.
+    pub used_network: bool,
+    /// Set by `resolve`: the last call failed because of the network or server (worth retrying).
+    pub failed: bool,
 }
 
 impl Resolver {
     pub fn new(ep: Endpoints, cache_dir: Option<PathBuf>) -> Self {
         Self {
             web: Web::new(ep),
+            store: None,
             cache_dir,
             log: None,
             misses: HashSet::new(),
+            used_network: false,
+            failed: false,
         }
+    }
+
+    /// Where the library keeps covers (`None`: no library folder).
+    pub fn set_store(&mut self, dir: Option<PathBuf>) {
+        self.store = dir;
     }
 
     /// Give tracks that weren't found another chance (the tray's "retry" item).
@@ -444,6 +458,8 @@ impl Resolver {
     }
 
     pub fn resolve(&mut self, q: &Query) -> Option<Cover> {
+        self.used_network = false;
+        self.failed = false;
         let plans = lrc::plans(&q.title, &q.artist, q.file.as_deref());
         if plans.is_empty() {
             return None;
@@ -456,10 +472,15 @@ impl Resolver {
             q.file.as_deref().map_or("-".into(), |f| f.display().to_string()),
         ));
 
-        for (path, what) in self
-            .beside_candidates(q)
+        // The library first, under every reading of the track's name (see lrc::Resolver::resolve).
+        let stored: Vec<PathBuf> = match &self.store {
+            Some(dir) => plans.iter().flat_map(|p| candidates(dir, &p.name)).collect(),
+            None => Vec::new(),
+        };
+        for (path, what) in stored
             .into_iter()
-            .map(|p| (p, "image next to the file"))
+            .map(|p| (p, "the library"))
+            .chain(self.beside_candidates(q).into_iter().map(|p| (p, "image next to the file")))
             .chain(self.cache_candidates(&plans[0].name).into_iter().map(|p| (p, "cached copy")))
         {
             if let Some(c) = read_image(&path) {
@@ -473,6 +494,7 @@ impl Resolver {
             return None;
         }
 
+        self.used_network = true;
         let found = self.search_web(&plans, q.duration_s);
         for step in self.web.take_steps() {
             self.note(format!("  {step}"));
@@ -489,7 +511,8 @@ impl Resolver {
                 None
             }
             Reply::Failed(why) => {
-                self.note(format!("  result: NETWORK/SERVER ERROR, will retry next time: {why}"));
+                self.failed = true;
+                self.note(format!("  result: NETWORK/SERVER ERROR, will retry: {why}"));
                 None
             }
         }
@@ -524,10 +547,21 @@ impl Resolver {
         }
     }
 
-    /// Save next to the music file; if that isn't possible use the cache. Never overwrites.
+    /// Save into the library; with no library folder, next to the music file; if that isn't
+    /// possible use the cache. Never overwrites.
     fn save(&self, q: &Query, name: &str, cover: &Cover) -> String {
         let mut note = String::new();
-        if let Some(f) = &q.file {
+        if let Some(dir) = &self.store {
+            let p = dir.join(format!("{}.{}", lrc::sanitize(name), cover.ext));
+            match write_new(&p, &cover.bytes) {
+                Ok(()) => return format!("saved in the library: {}", p.display()),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                    return format!("{} already exists, left untouched", p.display())
+                }
+                Err(e) => note = format!("couldn't write to the library ({e}); "),
+            }
+        }
+        if let (Some(f), true) = (&q.file, self.store.is_none() || !note.is_empty()) {
             let p = f.with_extension(cover.ext);
             match write_new(&p, &cover.bytes) {
                 Ok(()) => return format!("saved next to the music file: {}", p.display()),
@@ -547,6 +581,14 @@ impl Resolver {
         }
         format!("{note}not saved anywhere")
     }
+}
+
+/// `<library covers folder>\Artist - Title.jpg` (or .jpeg/.png), the names a stored cover can have.
+fn candidates(dir: &Path, name: &str) -> Vec<PathBuf> {
+    IMAGE_EXTS
+        .iter()
+        .map(|e| dir.join(format!("{}.{e}", lrc::sanitize(name))))
+        .collect()
 }
 
 fn read_image(path: &Path) -> Option<Cover> {
@@ -742,6 +784,45 @@ mod tests {
         let n = seen2.lock().unwrap().len();
         assert!(r.resolve(&q).is_some());
         assert_eq!(seen2.lock().unwrap().len(), n);
+    }
+
+    #[test]
+    fn with_a_library_the_cover_goes_there_and_is_reused_from_another_folder() {
+        let dir = tmp("lib");
+        let store = dir.join("Lemmabase").join("covers");
+        fs::create_dir_all(&store).unwrap();
+        let (img_base, _) = serve(vec![("/600x600bb.jpg", 200, jpeg(), "image/jpeg")]);
+        let (base, seen) = serve(vec![(
+            "/search",
+            200,
+            itunes_json(&[("Halo", "Beyoncé", 261_000, &format!("{img_base}/x/100x100bb.jpg"))]),
+            "application/json",
+        )]);
+        let ep = Endpoints { itunes: base, musicbrainz: "http://127.0.0.1:1".into(), caa: "http://127.0.0.1:1".into() };
+        let mut r = resolver(ep, Some(dir.join("cache")));
+        r.set_store(Some(store.clone()));
+        let q = query(&dir, "Halo", "Beyoncé", 261);
+        assert!(r.resolve(&q).is_some());
+        assert!(r.used_network && !r.failed);
+        assert_eq!(fs::read(store.join("Beyoncé - Halo.jpg")).unwrap(), jpeg());
+        assert!(!dir.join("Halo.jpg").exists(), "nothing is written beside the file");
+        let n = seen.lock().unwrap().len();
+
+        // the same song somewhere else is answered from the library without a request
+        let other = query(&dir.join("other"), "Halo", "Beyoncé", 261);
+        assert!(r.resolve(&other).is_some());
+        assert!(!r.used_network);
+        assert_eq!(seen.lock().unwrap().len(), n);
+    }
+
+    #[test]
+    fn a_dead_network_is_flagged_for_a_retry() {
+        let dir = tmp("dead");
+        let dead = "http://127.0.0.1:1".to_string();
+        let ep = Endpoints { itunes: dead.clone(), musicbrainz: dead.clone(), caa: dead };
+        let mut r = resolver(ep, None);
+        assert!(r.resolve(&query(&dir, "Halo", "Beyoncé", 261)).is_none());
+        assert!(r.used_network && r.failed);
     }
 
     #[test]

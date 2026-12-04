@@ -5,13 +5,20 @@ mod batchrun;
 mod cover;
 mod coverwork;
 mod crash;
+mod download;
+mod downloadrun;
+mod kind;
+mod library;
+mod librarycmd;
 mod lrc;
 mod lyrics;
 mod media;
 mod model;
 mod overlay;
 mod paths;
+mod schedule;
 mod settings;
+mod sha256;
 mod startup;
 mod updater;
 mod updaterun;
@@ -20,6 +27,7 @@ mod vizrun;
 #[cfg(windows)]
 mod wasapi;
 mod vlc;
+mod ytdlp;
 
 #[cfg(not(windows))]
 mod demo;
@@ -53,6 +61,9 @@ pub fn run() {
             media::vlc_link,
             media::vlc_port,
             media::vlc_save,
+            librarycmd::library_get,
+            librarycmd::library_set,
+            librarycmd::pick_folder,
             lyrics::get_lyrics,
             coverwork::get_cover,
             crash::log_ui_error,
