@@ -10,7 +10,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::batch;
 use crate::download::Trigger;
 use crate::kind;
-use crate::ytdlp::Song;
+use crate::subsrun;
+use crate::ytdlp::{Song, Video};
 use crate::lrc::Query;
 use crate::schedule::Msg;
 use crate::model::{choose_source, Cmd, MediaState, Source, RETRY_EPOCH, VLC_RELOAD};
@@ -53,11 +54,12 @@ pub fn start(app: &AppHandle) {
     let lyrics_tx = crate::lyrics::start(app);
     let cover_tx = crate::coverwork::start(app);
     let download_tx = crate::downloadrun::start(app);
+    let subs_tx = crate::subsrun::start(app);
 
     let app = app.clone();
     std::thread::Builder::new()
         .name("media".into())
-        .spawn(move || run(app, rx, lyrics_tx, cover_tx, download_tx))
+        .spawn(move || run(app, rx, lyrics_tx, cover_tx, download_tx, subs_tx))
         .expect("failed to spawn media thread");
 }
 
@@ -211,6 +213,7 @@ fn run(
     lyrics_tx: mpsc::Sender<Msg>,
     cover_tx: mpsc::Sender<Msg>,
     download_tx: mpsc::Sender<Song>,
+    subs_tx: mpsc::Sender<subsrun::Request>,
 ) {
     // The system reader owns WinRT objects, so this is created and used on this thread only.
     let mut reader = Sources::new();
@@ -221,6 +224,7 @@ fn run(
     let mut cover_patience = (String::new(), 0u32);
     let mut last_warm_key = String::new();
     let mut trigger = Trigger::default();
+    let mut subs_trigger = Trigger::new(Duration::from_secs(4));
     let mut last_poll = Instant::now();
     let mut seen_epoch = RETRY_EPOCH.load(Ordering::Relaxed);
     let mut seen_vlc = VLC_RELOAD.load(Ordering::Relaxed);
@@ -283,6 +287,24 @@ fn run(
             }
         } else {
             trigger.reset();
+        }
+        // Browser videos get their subtitles looked up once they've really started playing.
+        if wanted.subtitles {
+            let secs = next.duration_ms / 1000;
+            let eligible =
+                next.active && kind::subtitle_candidate(&next.app, &next.title, &next.artist, &next.album, secs);
+            if subs_trigger.tick(&next.track_key, eligible, next.playing, dt) {
+                let _ = subs_tx.send(subsrun::Request {
+                    key: next.track_key.clone(),
+                    video: Video {
+                        title: next.title.clone(),
+                        channel: next.artist.clone(),
+                        duration_s: secs,
+                    },
+                });
+            }
+        } else {
+            subs_trigger.reset();
         }
         warm_next(
             &reader.vlc,

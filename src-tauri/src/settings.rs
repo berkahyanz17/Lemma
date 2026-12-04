@@ -76,6 +76,12 @@ pub struct Config {
     pub library_asked: bool,
     /// Save the Spotify / YouTube Music song that is playing into `<root>\Downloaded` (off by default).
     pub downloads: bool,
+    /// Look up subtitles for browser videos (YouTube...) and show them like lyrics (off by default).
+    pub subtitles: bool,
+    /// Clock in the small (compact) pill.
+    pub clock: bool,
+    /// The island ignores the mouse and fades to half while the cursor is over it.
+    pub click_through: bool,
 }
 
 impl Default for Config {
@@ -91,6 +97,9 @@ impl Default for Config {
             library_root: None,
             library_asked: false,
             downloads: false,
+            subtitles: false,
+            clock: true,
+            click_through: false,
         }
     }
 }
@@ -135,6 +144,15 @@ impl Config {
         if let Some(b) = v.get("downloads").and_then(Value::as_bool) {
             c.downloads = b;
         }
+        if let Some(b) = v.get("subtitles").and_then(Value::as_bool) {
+            c.subtitles = b;
+        }
+        if let Some(b) = v.get("clock").and_then(Value::as_bool) {
+            c.clock = b;
+        }
+        if let Some(b) = v.get("clickThrough").and_then(Value::as_bool) {
+            c.click_through = b;
+        }
         if let Some(a) = v.get("align").and_then(Value::as_str).and_then(Align::parse) {
             c.align = a;
         }
@@ -156,6 +174,9 @@ impl Config {
             ),
             ("libraryAsked", json!(self.library_asked)),
             ("downloads", json!(self.downloads)),
+            ("subtitles", json!(self.subtitles)),
+            ("clock", json!(self.clock)),
+            ("clickThrough", json!(self.click_through)),
         ]
     }
 }
@@ -309,7 +330,25 @@ mod tests {
         let s = Settings::from_path(Some(path.clone()));
         assert!(!s.get().downloads);
         s.update(|c| c.downloads = true);
-        assert!(Settings::from_path(Some(path)).get().downloads);
+        assert!(Settings::from_path(Some(path.clone())).get().downloads);
+        assert!(!s.get().subtitles);
+        s.update(|c| c.subtitles = true);
+        let again = Settings::from_path(Some(path)).get();
+        assert!(again.subtitles && again.downloads);
+    }
+
+    #[test]
+    fn clock_is_on_and_click_through_off_by_default_and_both_persist() {
+        let path = tmp("clock");
+        let s = Settings::from_path(Some(path.clone()));
+        assert!(s.get().clock);
+        assert!(!s.get().click_through);
+        s.update(|c| {
+            c.clock = false;
+            c.click_through = true;
+        });
+        let again = Settings::from_path(Some(path)).get();
+        assert!(!again.clock && again.click_through);
     }
 
     #[test]

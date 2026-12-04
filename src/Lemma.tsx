@@ -4,6 +4,7 @@ import { call, on } from "./bridge";
 import { hitRect, NO_HIT, SIZE, TOP, type Mode } from "./layout";
 import { appLabel, Art, Controls, type Toggles, Equalizer, LyricsBlock, PauseGlyph, Progress, QuitButton } from "./parts";
 import { usePersisted } from "./usePersisted";
+import { useClock } from "./useClock";
 import { useAccent } from "./useAccent";
 import { useCover } from "./useCover";
 import { useLyricIndex, useLyrics } from "./useLyrics";
@@ -131,13 +132,17 @@ export default function Lemma() {
     return () => window.clearTimeout(t);
   }, [active, state.playing]);
 
+  // In click-through mode hovering only fades the island; it never opens it (you can't click it anyway).
+  const hovering = hover && !settings.clickThrough;
+  const clock = useClock(settings.clock);
+
   const mode: Mode = setupOpen
     ? "setup"
-    : notice && !(active && (hover || pinned))
+    : notice && !(active && (hovering || pinned))
       ? "notice"
       : !active
         ? "hidden"
-        : hover || pinned
+        : hovering || pinned
           ? hasLyrics
             ? "lyrics"
             : "expanded"
@@ -200,7 +205,7 @@ export default function Lemma() {
           width: s.w,
           height: s.h,
           borderRadius: s.r,
-          opacity: hidden ? 0 : 1,
+          opacity: hidden ? 0 : settings.clickThrough && hover ? 0.5 : 1,
           y: hidden ? -8 : 0,
         }}
         transition={{ default: SPRING, opacity: { duration: 0.2 } }}
@@ -211,6 +216,7 @@ export default function Lemma() {
         <Layer show={mode === "compact"} w={SIZE.compact.w} h={SIZE.compact.h}>
           <div className="row compact">
             <Art src={art} size={24} radius={8} />
+            {settings.clock && <span className="clock">{clock}</span>}
             {status}
           </div>
         </Layer>

@@ -70,6 +70,16 @@ body {
   justify-content: space-between;
   padding: 0 14px 0 7px;
 }
+.clock {
+  flex: 1;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.82);
+  white-space: nowrap;
+}
 .row.peek {
   gap: 12px;
   padding: 0 22px 0 10px;

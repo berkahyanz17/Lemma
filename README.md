@@ -174,6 +174,7 @@ src-tauri/src/
   updaterun.rs           update check schedule + tray item
   kind.rs / download.rs  which items are streamed songs; when a download starts (pure, tested)
   ytdlp.rs / sha256.rs   yt-dlp driver, checksum-verified install (tested with stubs and a mock server)
+  subs.rs / subsrun.rs   subtitle parser (VTT/SRT, language choice; pure, tested) and worker
   downloadrun.rs         download worker (tray tooltip, downloads.log)
   settings.rs            live settings in config.json (tray changes are saved without touching other keys; has tests)
   paths.rs               %APPDATA%\lemma
@@ -246,6 +247,29 @@ Things to know:
   found.
 - Config key: `"downloads": true` in `config.json` (the tray writes it).
 
+## Subtitles for videos
+
+Tray > **Subtitles for YouTube and other videos** (off by default, `"subtitles": true` in `config.json`). When a
+browser plays something that is not a streamed song (YouTube, a lecture, any video that reports a title and a length
+between 1 minute and 4 hours) and has played for a few seconds, Lemma finds the video with yt-dlp (same tool, same
+first-use download and checks as song saving, see above), gets its `.vtt` subtitles and shows them in the lyrics
+view, line by line, in time with the video. They are cached in `%APPDATA%\lemma\subtitles` (never in your library
+folder, so your music lyrics stay clean) and reused next time without the network. Details: `subtitles.log`.
+
+- Language order: **English, then Indonesian, then the video's own** (YouTube's automatic caption in the spoken
+  language). Manual subtitles in some other language are not fetched.
+- The video is matched by title and length (within 3 seconds), the same way songs are, so a re-upload with a
+  different length is not matched. Videos with no subtitles are not searched again in the same session; **Retry
+  lyrics and cover for this track** clears that.
+- Real lyrics win: if lyrics were already found for the item, subtitles don't replace them. The **Fetch lyrics** switch
+  and the lyrics on/off button also hide subtitles, since they use the same view. The same Deno/Node note applies.
+- Needs the video to be playing in a browser that reports it to Windows (Chrome, Edge, Firefox, Brave, Opera, Vivaldi).
+
+## App icon
+
+A lemon slice on a dark rounded square, in `src-tauri/icons` (`icon.ico` with 16-256 px sizes, plus PNGs). It is the
+installer, exe and tray icon.
+
 ## Whole library and retries
 
 Tray > **Lyrics and covers**:
@@ -259,6 +283,18 @@ Tray > **Lyrics and covers**:
   is what the island shows).
 - **Retry lyrics and cover for this track** forgets the "not found" memory and asks again, for when LRCLIB or iTunes
   gained the song, or a lookup failed.
+
+## Clock and click-through
+
+- **Clock.** The small island shows the time between the cover and the equalizer while something is playing (nothing
+  is shown when nothing plays). Tray > **Clock in the small island** (on by default, `"clock": false` in `config.json`
+  turns it off). The format (12 or 24 hour) comes from the system language/region of WebView2; if it shows the wrong
+  one, tell me and it can be forced.
+- **Click-through.** Tray > **Click-through (fades when hovered)** (off by default, `"clickThrough": true`). The whole
+  island ignores the mouse, so clicks go to whatever is underneath, and while the cursor is over it the island fades
+  to 50%. It does not open on hover in this mode. This is different from hiding it (Show / hide in the tray). Since
+  you can't click the island in this mode, the tray is the way back. While the VLC or library setup panel is open,
+  click-through pauses so you can use the panel.
 
 ## Monitor and position
 
@@ -302,5 +338,5 @@ Notes:
   something is playing, so it costs nothing otherwise, and it reconnects when you change the default output.
   Nothing is recorded or stored; the audio is only used to compute four numbers. Tray > **Live equalizer** turns it off
   (the bars then use a decorative animation, as they do in the browser demo or if capture fails; `crash.log` says why).
-- Icons in `src-tauri/icons` are placeholders; replace them with `npx tauri icon your-logo.png`.
+- To change the icon, run `npx tauri icon your-logo.png`.
 - Controls depend on what the source app supports (some browsers ignore seek or previous).

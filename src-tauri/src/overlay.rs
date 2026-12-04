@@ -60,6 +60,10 @@ impl Rect {
 pub struct OverlayState {
     hit: Mutex<Rect>,
     user_hidden: AtomicBool,
+    /// Click-through mode (mirrors the setting, so the watcher thread needn't lock the settings).
+    click_through: AtomicBool,
+    /// A text panel (VLC / library setup) is open and needs the mouse.
+    panel_open: AtomicBool,
 }
 
 /// Current settings, for a UI that mounted after the last change.
@@ -80,7 +84,8 @@ pub fn volume_step(steps: i32) {
 /// The overlay normally never takes focus, so clicking it can't steal it from a game or editor.
 /// The VLC setup form needs the keyboard: it is made focusable while the form is open.
 #[tauri::command]
-pub fn set_focusable(window: WebviewWindow, on: bool) {
+pub fn set_focusable(window: WebviewWindow, state: State<'_, OverlayState>, on: bool) {
+    state.panel_open.store(on, Ordering::Relaxed);
     #[cfg(windows)]
     if let Ok(hwnd) = window.hwnd() {
         crate::win32::set_focusable(hwnd.0 as isize, on);
@@ -105,6 +110,9 @@ pub fn set_hit_rect(state: State<'_, OverlayState>, x: f64, y: f64, w: f64, h: f
 
 pub fn setup(app: &tauri::App) -> tauri::Result<()> {
     app.manage(OverlayState::default());
+    app.state::<OverlayState>()
+        .click_through
+        .store(app.state::<Settings>().get().click_through, Ordering::Relaxed);
 
     let window = app
         .get_webview_window("main")
@@ -202,6 +210,7 @@ fn spawn_watcher(app: AppHandle, window: WebviewWindow) {
         .name("overlay".into())
         .spawn(move || {
             let mut ignoring = true;
+            let mut was_over = false;
             let mut visible = true;
             let mut fullscreen = false;
             let mut last_place = Instant::now();
@@ -242,11 +251,19 @@ fn spawn_watcher(app: AppHandle, window: WebviewWindow) {
                     }
                     if let Some((lx, ly)) = cursor_local(&app, &window, hwnd) {
                         let over_pill = hit.contains(lx, ly);
-                        if over_pill == ignoring {
-                            ignoring = !over_pill;
+                        let want = crate::model::ignore_mouse(
+                            state.click_through.load(Ordering::Relaxed),
+                            state.panel_open.load(Ordering::Relaxed),
+                            over_pill,
+                        );
+                        if want != ignoring {
+                            ignoring = want;
                             let _ = window.set_ignore_cursor_events(ignoring);
-                            // The webview can't see the cursor while click-through, so
-                            // it gets hover state from here.
+                        }
+                        // The webview can't see the cursor while click-through, so it gets
+                        // hover state from here (also in click-through mode, where it only fades).
+                        if over_pill != was_over {
+                            was_over = over_pill;
                             let _ = app.emit("lemma://over", over_pill);
                         }
                         if hit.near(lx, ly, NEAR_PX) {
@@ -268,6 +285,9 @@ const OFFSET_STEP_MS: i64 = 250;
 /// Apply a settings change: save it, tell the UI, move the window if needed.
 fn apply(app: &AppHandle, change: impl FnOnce(&mut Config)) -> Config {
     let config = app.state::<Settings>().update(change);
+    app.state::<OverlayState>()
+        .click_through
+        .store(config.click_through, Ordering::Relaxed);
     let _ = app.emit("settings://changed", config.clone());
     if let Some(window) = app.get_webview_window("main") {
         place(app, &window);
@@ -343,6 +363,23 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         config.downloads,
         None::<&str>,
     )?;
+    let subtitles = CheckMenuItem::with_id(
+        app,
+        "subtitles",
+        "Subtitles for YouTube and other videos",
+        true,
+        config.subtitles,
+        None::<&str>,
+    )?;
+    let clock = CheckMenuItem::with_id(app, "clock", "Clock in the small island", true, config.clock, None::<&str>)?;
+    let click_through = CheckMenuItem::with_id(
+        app,
+        "click-through",
+        "Click-through (fades when hovered)",
+        true,
+        config.click_through,
+        None::<&str>,
+    )?;
     let library_folder = MenuItem::with_id(app, "library-folder", "Library folder...", true, None::<&str>)?;
     let logs = MenuItem::with_id(app, "logs", "Open logs folder", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
@@ -357,10 +394,13 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
             &timing,
             &library,
             &PredefinedMenuItem::separator(app)?,
+            &clock,
+            &click_through,
             &monitor,
             &align,
             &PredefinedMenuItem::separator(app)?,
             &downloads,
+            &subtitles,
             &library_folder,
             &vlc_setup,
             &autostart,
@@ -415,6 +455,21 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                             crate::downloadrun::cancel();
                         }
                     }
+                }
+                "subtitles" => {
+                    let want = !app.state::<Settings>().get().subtitles;
+                    let c = apply(app, |c| c.subtitles = want);
+                    let _ = subtitles.set_checked(c.subtitles);
+                }
+                "clock" => {
+                    let want = !app.state::<Settings>().get().clock;
+                    let c = apply(app, |c| c.clock = want);
+                    let _ = clock.set_checked(c.clock);
+                }
+                "click-through" => {
+                    let want = !app.state::<Settings>().get().click_through;
+                    let c = apply(app, |c| c.click_through = want);
+                    let _ = click_through.set_checked(c.click_through);
                 }
                 "earlier" => nudge(-OFFSET_STEP_MS),
                 "later" => nudge(OFFSET_STEP_MS),

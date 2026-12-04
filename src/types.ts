@@ -35,6 +35,10 @@ export interface Settings {
   visualizer: boolean;
   /** Positive delays the lyrics, negative shows them earlier. */
   lyricsOffsetMs: number;
+  /** Clock in the small island. */
+  clock: boolean;
+  /** The island ignores the mouse and fades while hovered. */
+  clickThrough: boolean;
 }
 
 /** Cover art fetched from the web for a track whose player gave none. */

@@ -111,6 +111,20 @@ pub fn start(app: &AppHandle) -> mpsc::Sender<Msg> {
     tx
 }
 
+/// Show lines that did not come from the lyrics lookup (subtitles). Lyrics already on screen for
+/// this track win. Returns whether the lines were published.
+pub fn publish_if_free(app: &AppHandle, payload: Payload) -> bool {
+    let handle = app.state::<LyricsHandle>();
+    if let Ok(mut slot) = handle.latest.lock() {
+        if slot.as_ref().is_some_and(|p| p.key == payload.key && !p.lines.is_empty()) {
+            return false;
+        }
+        *slot = Some(payload.clone());
+    }
+    let _ = app.emit("lyrics://update", payload);
+    true
+}
+
 /// The most recent lyrics, for a UI that mounted after the event fired.
 #[tauri::command]
 pub fn get_lyrics(handle: State<'_, LyricsHandle>) -> Option<Payload> {

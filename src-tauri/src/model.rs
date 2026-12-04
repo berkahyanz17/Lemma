@@ -133,6 +133,13 @@ pub fn choose_source(
     }
 }
 
+/// Should the overlay window ignore the mouse right now? Normally only away from the pill
+/// (clicks go to the apps below); in click-through mode everywhere, except while a text panel
+/// (VLC / library setup) is open and needs the mouse and keyboard.
+pub fn ignore_mouse(click_through: bool, panel_open: bool, over_pill: bool) -> bool {
+    (click_through && !panel_open) || !over_pill
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,5 +213,15 @@ mod tests {
     fn other_flips() {
         assert_eq!(Source::System.other(), Source::Vlc);
         assert_eq!(Source::Vlc.other(), Source::System);
+    }
+
+    #[test]
+    fn mouse_is_ignored_off_the_pill_and_everywhere_in_click_through() {
+        assert!(ignore_mouse(false, false, false));
+        assert!(!ignore_mouse(false, false, true), "normal mode: the pill takes clicks");
+        assert!(ignore_mouse(true, false, true), "click-through: even over the pill");
+        assert!(ignore_mouse(true, false, false));
+        assert!(!ignore_mouse(true, true, true), "an open setup panel takes the mouse");
+        assert!(ignore_mouse(true, true, false));
     }
 }

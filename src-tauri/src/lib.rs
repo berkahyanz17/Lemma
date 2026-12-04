@@ -20,6 +20,8 @@ mod schedule;
 mod settings;
 mod sha256;
 mod startup;
+mod subs;
+mod subsrun;
 mod updater;
 mod updaterun;
 mod viz;

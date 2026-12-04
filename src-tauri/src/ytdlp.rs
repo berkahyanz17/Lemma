@@ -118,6 +118,96 @@ pub fn args(song: &Song, dir: &Path, runtime: Option<Runtime>) -> Vec<String> {
     a
 }
 
+/// A video whose subtitles we want.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Video {
+    pub title: String,
+    /// The channel, as the browser reports it (may be empty).
+    pub channel: String,
+    pub duration_s: u64,
+}
+
+/// Cache name for a video's subtitles: "Title [seconds]" (the length tells apart videos that share a title).
+pub fn video_stem(v: &Video) -> String {
+    crate::lrc::sanitize(&format!("{} [{}]", v.title.trim(), v.duration_s))
+}
+
+/// Arguments for "find this video by title and length, save only its subtitles".
+pub fn subs_args(v: &Video, dir: &Path, runtime: Option<Runtime>) -> Vec<String> {
+    let name = video_stem(v).replace('%', "%%");
+    let template = dir.join(format!("{name}.%(ext)s"));
+    let mut a: Vec<String> = [
+        "--ignore-config",
+        "--no-playlist",
+        "--no-progress",
+        "--newline",
+        "--windows-filenames",
+        "--skip-download",
+        "--write-subs",
+        "--write-auto-subs",
+        "--sub-format",
+        "vtt",
+        // English, Indonesian, and an automatic caption in the video's own spoken language.
+        "--sub-langs",
+        "en,en-US,en-GB,id,.*-orig",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let lo = v.duration_s.saturating_sub(3);
+    a.extend([
+        "--match-filter".into(),
+        format!("duration >= {lo} & duration <= {}", v.duration_s + 3),
+        "--max-downloads".into(),
+        "1".into(),
+    ]);
+    if let Some(r) = runtime {
+        a.extend(r.args().iter().map(|s| s.to_string()));
+    }
+    a.extend([
+        "-o".into(),
+        template.to_string_lossy().into_owned(),
+        format!("ytsearch5:{} {}", v.title.trim(), v.channel.trim()).trim().to_string(),
+    ]);
+    a
+}
+
+#[derive(Debug, PartialEq)]
+pub enum SubOutcome {
+    /// Subtitle files for the video are in the folder (best one picked with `subs::pick`).
+    Found(Vec<PathBuf>),
+    NotFound,
+    Failed(String),
+    Stopped,
+}
+
+/// Fetch a video's subtitles into `dir`, unless they are already there.
+pub fn fetch_subs(exe: &Path, v: &Video, dir: &Path, runtime: Option<Runtime>, timeout: Duration, stop: &AtomicBool) -> SubOutcome {
+    let name = video_stem(v);
+    let have = crate::subs::files_for(dir, &name);
+    if !have.is_empty() {
+        return SubOutcome::Found(have);
+    }
+    if let Err(e) = fs::create_dir_all(dir) {
+        return SubOutcome::Failed(format!("can't create {}: {e}", dir.display()));
+    }
+    match exec(exe, &subs_args(v, dir, runtime), timeout, stop) {
+        Err(e) => SubOutcome::Failed(format!("can't run yt-dlp: {e}")),
+        Ok(x) if x.killed => SubOutcome::Stopped,
+        Ok(x) if x.timed_out => SubOutcome::Failed("yt-dlp took too long".into()),
+        Ok(x) => {
+            let found = crate::subs::files_for(dir, &name);
+            if !found.is_empty() {
+                SubOutcome::Found(found)
+            } else if matches!(x.code, Some(0) | Some(101)) {
+                SubOutcome::NotFound
+            } else {
+                SubOutcome::Failed(last_error(&x.tail))
+            }
+        }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Outcome {
     Saved(PathBuf),
@@ -305,6 +395,39 @@ mod tests {
         // a percent sign in a title must not become a yt-dlp template field
         let p = Song { title: "100% Pure".into(), artist: "A".into(), duration_s: 0 };
         assert!(args(&p, Path::new("/m"), None).iter().any(|x| x.contains("100%% Pure.%(ext)s")));
+    }
+
+    #[test]
+    fn subtitle_args_and_stem() {
+        let v = Video { title: "Talk: part 1".into(), channel: "Some Channel".into(), duration_s: 600 };
+        assert_eq!(video_stem(&v), "Talk_ part 1 [600]");
+        let a = subs_args(&v, Path::new("/s"), None);
+        assert!(a.contains(&"--skip-download".to_string()));
+        assert!(a.windows(2).any(|w| w == ["--sub-langs", "en,en-US,en-GB,id,.*-orig"]));
+        assert!(a.contains(&"duration >= 597 & duration <= 603".to_string()));
+        assert_eq!(a.last().unwrap(), "ytsearch5:Talk: part 1 Some Channel");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fetch_subs_finds_caches_and_misses() {
+        let d = scratch("subs");
+        let out = d.join("subtitles");
+        let stop = AtomicBool::new(false);
+        let t = Duration::from_secs(10);
+        let v = Video { title: "Talk".into(), channel: "C".into(), duration_s: 600 };
+        let ok = stub(&d, r#"while [ $# -gt 0 ]; do [ "$1" = "-o" ] && o="$2"; shift; done; base="$(echo "$o" | sed 's/%(ext)s//')"; echo WEBVTT > "${base}en.vtt"; echo WEBVTT > "${base}id.vtt"; exit 101"#);
+        match fetch_subs(&ok, &v, &out, None, t, &stop) {
+            SubOutcome::Found(f) => assert_eq!(f.len(), 2),
+            o => panic!("{o:?}"),
+        }
+        // cached: the tool isn't needed again
+        assert!(matches!(fetch_subs(Path::new("/nonexistent"), &v, &out, None, t, &stop), SubOutcome::Found(_)));
+        let other = Video { title: "Other".into(), channel: String::new(), duration_s: 90 };
+        assert_eq!(fetch_subs(&stub(&d, "exit 0"), &other, &out, None, t, &stop), SubOutcome::NotFound);
+        let bad = stub(&d, "echo 'ERROR: nope' >&2; exit 1");
+        assert_eq!(fetch_subs(&bad, &other, &out, None, t, &stop), SubOutcome::Failed("ERROR: nope".into()));
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

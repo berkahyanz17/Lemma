@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::{mpsc, Mutex};
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
@@ -30,6 +30,38 @@ fn probe(name: &str) -> Option<String> {
     (x.code == Some(0)).then_some(x.tail)
 }
 
+static INSTALL: Mutex<()> = Mutex::new(());
+static UPDATED: AtomicBool = AtomicBool::new(false);
+static HINTED: AtomicBool = AtomicBool::new(false);
+
+/// The yt-dlp executable (fetched and checked on first use, updated once per session) and the
+/// JavaScript runtime it can use, if any. Shared by song downloads and subtitles.
+pub fn ensure_tool(app: &AppHandle, note: &dyn Fn(String)) -> Option<(PathBuf, Option<Runtime>)> {
+    let tools = crate::paths::app_dir()?.join("tools");
+    let _one_at_a_time = INSTALL.lock().unwrap_or_else(|e| e.into_inner());
+    let exe = tools.join(ytdlp::EXE);
+    if !exe.is_file() {
+        tooltip(app, "Lemma: fetching yt-dlp (one time, about 18 MB)...");
+        match ytdlp::install(&tools, ytdlp::RELEASE_BASE) {
+            Ok(p) => note(format!("installed {}", p.display())),
+            Err(e) => {
+                note(format!("couldn't install yt-dlp: {e}"));
+                tooltip(app, "Lemma: couldn't fetch yt-dlp (see logs)");
+                return None;
+            }
+        }
+    }
+    if !UPDATED.swap(true, Ordering::SeqCst) {
+        let r = ytdlp::self_update(&exe, &STOP);
+        note(format!("yt-dlp -U: {r}"));
+    }
+    let runtime = ytdlp::detect_runtime(probe);
+    if runtime.is_none() && !HINTED.swap(true, Ordering::SeqCst) {
+        note("no JavaScript runtime found (Deno 2.3+ or Node 22+); YouTube may refuse or offer fewer formats. Install one: winget install DenoLand.Deno".into());
+    }
+    Some((exe, runtime))
+}
+
 /// Start the worker. The media thread sends a `Song` once a streamed track has played for a while.
 pub fn start(app: &AppHandle) -> mpsc::Sender<Song> {
     let (tx, rx) = mpsc::channel::<Song>();
@@ -39,14 +71,12 @@ pub fn start(app: &AppHandle) -> mpsc::Sender<Song> {
         .spawn(move || {
             let dir = crate::paths::app_dir();
             let log: Option<PathBuf> = dir.as_ref().map(|d| d.join("downloads.log"));
-            let tools = dir.as_ref().map(|d| d.join("tools"));
             let note = |msg: String| {
                 if let Some(p) = &log {
                     append_log(p, &msg);
                 }
             };
             note(format!("--- Lemma {} download worker started ---", env!("CARGO_PKG_VERSION")));
-            let (mut updated, mut hinted) = (false, false);
             while let Ok(song) = rx.recv() {
                 let cfg = app.state::<Settings>().get();
                 if !cfg.downloads {
@@ -63,29 +93,7 @@ pub fn start(app: &AppHandle) -> mpsc::Sender<Song> {
                     note(format!("already downloaded: {label}"));
                     continue;
                 }
-                let Some(tools) = &tools else { continue };
-                let exe = tools.join(ytdlp::EXE);
-                if !exe.is_file() {
-                    tooltip(&app, "Lemma: fetching yt-dlp (one time, about 18 MB)...");
-                    match ytdlp::install(tools, ytdlp::RELEASE_BASE) {
-                        Ok(p) => note(format!("installed {}", p.display())),
-                        Err(e) => {
-                            note(format!("couldn't install yt-dlp: {e}"));
-                            tooltip(&app, "Lemma: couldn't fetch yt-dlp (see downloads.log)");
-                            continue;
-                        }
-                    }
-                }
-                if !updated {
-                    updated = true;
-                    let r = ytdlp::self_update(&exe, &STOP);
-                    note(format!("yt-dlp -U: {r}"));
-                }
-                let runtime: Option<Runtime> = ytdlp::detect_runtime(probe);
-                if runtime.is_none() && !hinted {
-                    hinted = true;
-                    note("no JavaScript runtime found (Deno 2.3+ or Node 22+); YouTube may refuse or offer fewer formats. Install one: winget install DenoLand.Deno".into());
-                }
+                let Some((exe, runtime)) = ensure_tool(&app, &note) else { continue };
                 tooltip(&app, &format!("Lemma: saving {label}..."));
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     ytdlp::fetch(&exe, &song, &out, runtime, SONG_TIMEOUT, &STOP)

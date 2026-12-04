@@ -5,14 +5,30 @@ use std::time::Duration;
 /// Playing time on one track before it is worth saving (skipping through a playlist saves nothing).
 pub const AFTER: Duration = Duration::from_secs(20);
 
-#[derive(Default)]
 pub struct Trigger {
+    after: Duration,
     key: String,
     played: Duration,
     fired: bool,
 }
 
+impl Default for Trigger {
+    fn default() -> Self {
+        Self::new(AFTER)
+    }
+}
+
 impl Trigger {
+    /// Fires after `after` of playing time on one track.
+    pub fn new(after: Duration) -> Self {
+        Self {
+            after,
+            key: String::new(),
+            played: Duration::ZERO,
+            fired: false,
+        }
+    }
+
     /// Call on every poll with the time since the last one. `eligible` says the item is a song
     /// from a streaming service. Returns true once per track, when it has played for `AFTER`.
     pub fn tick(&mut self, key: &str, eligible: bool, playing: bool, dt: Duration) -> bool {
@@ -25,7 +41,7 @@ impl Trigger {
             return false;
         }
         self.played += dt;
-        if self.played >= AFTER {
+        if self.played >= self.after {
             self.fired = true;
             return true;
         }

@@ -16,7 +16,6 @@ const ATTACK: f32 = 0.65;
 const DECAY: f32 = 0.18;
 
 pub struct Analyzer {
-    sample_rate: f32,
     ring: Vec<f32>,
     write: usize,
     window: Vec<f32>,
@@ -40,17 +39,12 @@ impl Analyzer {
             *b = (lo, hi);
         }
         Self {
-            sample_rate: sr,
             ring: vec![0.0; FFT_SIZE],
             write: 0,
             window,
             bins,
             smoothed: [0.0; BANDS],
         }
-    }
-
-    pub fn sample_rate(&self) -> u32 {
-        self.sample_rate as u32
     }
 
     /// Add mono samples (any amount; the newest `FFT_SIZE` are kept).
