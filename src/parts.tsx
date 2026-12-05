@@ -20,7 +20,6 @@ export function fmt(ms: number): string {
 /** "Spotify.exe" -> "Spotify", "Microsoft.ZuneMusic_xyz!App" -> "ZuneMusic". */
 export function appLabel(id: string): string {
   // Browser-installed web apps (YouTube Music as an app...) get an opaque id like "5WE5HL6CLOBETOPE53DF5KG3V4".
-  if (/^[A-Z0-9]{16,}$/.test(id)) return "Web player";
   const tail = id.split("!").pop() ?? id;
   const base =
     tail
@@ -28,6 +27,7 @@ export function appLabel(id: string): string {
       .split(/[._]/)
       .filter(Boolean)
       .pop() ?? tail;
+  if (/^[A-Z0-9]{16,}$/.test(base)) return "Web Media Player";
   return base.charAt(0).toUpperCase() + base.slice(1);
 }
 
@@ -68,6 +68,19 @@ export function LyricsBlock({ idx, prev, cur, next }: LyricsBlockProps) {
         {cur || "♪"}
       </motion.div>
       <div className="ly dim">{next}</div>
+    </div>
+  );
+}
+
+/** Lyrics without timing: the whole text, scrolled with the mouse wheel (the wheel does not change the volume here). */
+export function PlainLyrics({ lines }: { lines: string[] }) {
+  return (
+    <div className="plain-lyrics">
+      {lines.map((text, i) => (
+        <div key={i} className={text ? "pl" : "pl gap"}>
+          {text}
+        </div>
+      ))}
     </div>
   );
 }

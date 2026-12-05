@@ -82,6 +82,8 @@ pub struct Config {
     pub clock: bool,
     /// The island ignores the mouse and fades to half while the cursor is over it.
     pub click_through: bool,
+    /// Hotkey overrides from config.json (`"hotkeys": {"retry": "Ctrl+Alt+F5"}`). Read only, never written by the app.
+    pub hotkeys: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for Config {
@@ -100,6 +102,7 @@ impl Default for Config {
             subtitles: false,
             clock: true,
             click_through: false,
+            hotkeys: Default::default(),
         }
     }
 }
@@ -152,6 +155,13 @@ impl Config {
         }
         if let Some(b) = v.get("clickThrough").and_then(Value::as_bool) {
             c.click_through = b;
+        }
+        if let Some(map) = v.get("hotkeys").and_then(Value::as_object) {
+            for (k, val) in map {
+                if let Some(text) = val.as_str() {
+                    c.hotkeys.insert(k.clone(), text.to_string());
+                }
+            }
         }
         if let Some(a) = v.get("align").and_then(Value::as_str).and_then(Align::parse) {
             c.align = a;
@@ -349,6 +359,21 @@ mod tests {
         });
         let again = Settings::from_path(Some(path)).get();
         assert!(!again.clock && again.click_through);
+    }
+
+    #[test]
+    fn hotkey_overrides_are_read_but_never_written() {
+        let c = Config::from_json(&json!({"hotkeys": {"retry": "Ctrl+Alt+F5", "pin": "", "bad": 3}}));
+        assert_eq!(c.hotkeys.get("retry").map(String::as_str), Some("Ctrl+Alt+F5"));
+        assert_eq!(c.hotkeys.get("pin").map(String::as_str), Some(""));
+        assert!(!c.hotkeys.contains_key("bad"));
+
+        let path = tmp("hotkeys");
+        fs::write(&path, r#"{"hotkeys": {"retry": "Ctrl+Alt+F5"}}"#).unwrap();
+        let s = Settings::from_path(Some(path.clone()));
+        s.update(|c| c.covers = false);
+        let v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(v["hotkeys"]["retry"], "Ctrl+Alt+F5", "saving other settings keeps them");
     }
 
     #[test]

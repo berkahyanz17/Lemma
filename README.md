@@ -174,6 +174,7 @@ src-tauri/src/
   updaterun.rs           update check schedule + tray item
   kind.rs / download.rs  which items are streamed songs; when a download starts (pure, tested)
   ytdlp.rs / sha256.rs   yt-dlp driver, checksum-verified install (tested with stubs and a mock server)
+  hotkeys.rs / hotkeyrun.rs  hotkey combos and defaults (pure, tested) and the Windows registration
   subs.rs / subsrun.rs   subtitle parser (VTT/SRT, language choice; pure, tested) and worker
   downloadrun.rs         download worker (tray tooltip, downloads.log)
   settings.rs            live settings in config.json (tray changes are saved without touching other keys; has tests)
@@ -198,6 +199,19 @@ src-tauri/src/
   when the cursor is within ~120 px of the pill (60 ms otherwise, 250 ms when there is no media), so the
   idle cost is near zero. VLC is skipped for 2 s after any failed request instead of being retried every poll.
 - If you change the canvas size, change it in both `overlay.rs` (`CANVAS_W/H`) and `src/layout.ts`.
+
+## Plain-text lyrics
+
+When LRCLIB has no synced (timed) lyrics for a song under any reading of its name, but does have plain lyrics for the
+right song (same length check as synced ones), Lemma shows those instead, as a scrollable block in the big view. They
+have no timing, so nothing follows the song: scroll with the mouse wheel (over the text the wheel scrolls instead of
+changing the volume; elsewhere in the big view it still changes the volume). Synced lyrics always win: plain ones are
+used only when no reading finds synced lyrics. They come from the same LRCLIB responses, so there are no extra
+requests.
+
+Plain lyrics are saved as `Artist - Title.txt` in `Lemmabase\lyrics` (or in `%APPDATA%\lemma\lyrics` without a library
+folder), never next to your music files. A saved `.txt` is reused offline and is not re-checked for synced lyrics; delete
+it if you want Lemma to look for synced ones again. The small island's one-line lyric is not shown for plain lyrics.
 
 ## Library folder
 
@@ -283,6 +297,37 @@ Tray > **Lyrics and covers**:
   is what the island shows).
 - **Retry lyrics and cover for this track** forgets the "not found" memory and asks again, for when LRCLIB or iTunes
   gained the song, or a lookup failed.
+
+## Hotkeys
+
+Global, so they work whichever app has focus. All use Ctrl+Alt:
+
+| Keys | Action |
+|---|---|
+| Ctrl+Alt+L | Show / hide the island |
+| Ctrl+Alt+P | Pin / unpin |
+| Ctrl+Alt+Y | Lyrics on / off |
+| Ctrl+Alt+C | Click-through on / off |
+| Ctrl+Alt+[ | Lyrics earlier (-250 ms) |
+| Ctrl+Alt+] | Lyrics later (+250 ms) |
+| Ctrl+Alt+0 | Reset lyrics timing |
+| Ctrl+Alt+M | Next monitor |
+| Ctrl+Alt+A | Next position (centre / left / right) |
+| Ctrl+Alt+S | Save playing Spotify / YouTube Music songs on / off (asks for a library folder if none) |
+| Ctrl+Alt+R | Retry lyrics and cover for this track (VLC and Spotify / YouTube Music) |
+
+They do the same thing as the matching tray items, and the tray check marks follow. To change one, add a `hotkeys`
+object to `%APPDATA%\lemma\config.json` and restart Lemma:
+
+```json
+"hotkeys": { "retry": "Ctrl+Alt+F5", "pin": "" }
+```
+
+Names: `showHide`, `pin`, `lyrics`, `clickThrough`, `earlier`, `later`, `resetTiming`, `monitor`, `position`,
+`saveSongs`, `retry`. An empty string turns that hotkey off. Combos need Ctrl, Alt or Win (so they never steal normal
+typing) plus a letter, digit, F1-F24, arrow/Home/End/Page keys, Space, or one of `[ ] ; ' , . / \ - = \``. A combo
+that another app already owns, or a typo, is skipped and written to `%APPDATA%\lemma\hotkeys.log`. On some
+European layouts Ctrl+Alt is AltGr, which can clash with typing characters; change the combo there.
 
 ## Clock and click-through
 

@@ -106,7 +106,7 @@ pub fn start(app: &AppHandle) -> mpsc::Sender<Request> {
                     continue;
                 }
                 note(format!("showing {} ({} lines)", best.display(), lines.len()));
-                publish_if_free(&app, Payload { key: req.key, lines });
+                publish_if_free(&app, Payload { key: req.key, lines, plain: false });
             }
         })
         .expect("failed to spawn subtitle thread");

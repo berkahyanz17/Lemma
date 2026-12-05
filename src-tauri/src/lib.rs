@@ -8,6 +8,9 @@ mod crash;
 mod download;
 mod downloadrun;
 mod kind;
+mod hotkeys;
+#[cfg(windows)]
+mod hotkeyrun;
 mod library;
 mod librarycmd;
 mod lrc;
@@ -51,6 +54,9 @@ pub fn run() {
             media::start(app.handle());
             vizrun::start(app.handle());
             overlay::setup(app)?;
+            // After the tray exists: hotkeys use its items.
+            #[cfg(windows)]
+            hotkeyrun::start(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

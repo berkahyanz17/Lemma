@@ -417,6 +417,8 @@ pub fn plans(title: &str, artist: &str, file: Option<&Path>) -> Vec<Plan> {
 pub enum Fetch {
     /// Raw LRC text.
     Found(String),
+    /// No synced lyrics under any reading, but the server has plain (untimed) lyrics for the right song.
+    Plain(String),
     /// The server answered and has no synced lyrics for this track.
     NotFound,
     /// Network or server trouble (with the reason). Worth retrying later.
@@ -428,6 +430,8 @@ pub struct Api {
     base: String,
     /// What each request did, for the log. Drained by `take_steps`.
     steps: RefCell<Vec<String>>,
+    /// Plain lyrics seen in a response while looking for synced ones (first one wins).
+    plain: RefCell<Option<String>>,
 }
 
 impl Api {
@@ -440,6 +444,7 @@ impl Api {
             agent: config.into(),
             base: base.trim_end_matches('/').to_string(),
             steps: RefCell::new(Vec::new()),
+            plain: RefCell::new(None),
         }
     }
 
@@ -506,12 +511,28 @@ impl Api {
         if duration_s > 0 {
             p.push(("duration", duration_s.to_string()));
         }
-        Ok(self.get("/get", &p)?.and_then(|v| synced_of(&v)))
+        let reply = self.get("/get", &p)?;
+        if let Some(text) = reply.as_ref().and_then(plain_of) {
+            self.keep_plain(text);
+        }
+        Ok(reply.and_then(|v| synced_of(&v)))
+    }
+
+    fn keep_plain(&self, text: String) {
+        let mut slot = self.plain.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(text);
+        }
     }
 
     fn search(&self, params: Vec<(&str, String)>, duration_s: u64) -> Result<Option<String>, String> {
         Ok(match self.get("/search", &params)? {
-            Some(Value::Array(items)) => pick(&items, duration_s),
+            Some(Value::Array(items)) => {
+                if let Some(text) = pick_with(&items, duration_s, plain_of) {
+                    self.keep_plain(text);
+                }
+                pick(&items, duration_s)
+            }
             _ => None,
         })
     }
@@ -567,6 +588,7 @@ impl Api {
     /// Try each reading in order until one finds lyrics. A network error stops the whole
     /// attempt (the next reading would fail the same way).
     pub fn fetch_any(&self, plans: &[Plan], album: &str, duration_s: u64) -> Fetch {
+        self.plain.borrow_mut().take();
         for (i, p) in plans.iter().enumerate() {
             self.step(format!("reading {} of {}: {} {:?}", i + 1, plans.len(), p.source, p.name));
             match self.fetch_synced(p, album, duration_s) {
@@ -574,7 +596,14 @@ impl Api {
                 done => return done,
             }
         }
-        Fetch::NotFound
+        // Synced lyrics win under any reading; plain ones only when there are none at all.
+        match self.plain.borrow_mut().take() {
+            Some(text) => {
+                self.step("no synced lyrics anywhere, using plain lyrics".into());
+                Fetch::Plain(text)
+            }
+            None => Fetch::NotFound,
+        }
     }
 }
 
@@ -585,14 +614,42 @@ fn synced_of(v: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Best search hit: has synced lyrics and, when we know the length, is within a few
-/// seconds of it. The closest length wins.
+fn plain_of(v: &Value) -> Option<String> {
+    v.get("plainLyrics")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_string)
+}
+
 fn pick(items: &[Value], duration_s: u64) -> Option<String> {
+    pick_with(items, duration_s, synced_of)
+}
+
+/// Plain lyrics as lines (untimed, `t` is 0): trailing spaces dropped, runs of blank lines
+/// collapsed to one, blank lines at both ends removed.
+pub fn plain_lines(text: &str) -> Vec<Line> {
+    let mut out: Vec<Line> = Vec::new();
+    for raw in text.lines() {
+        let line = raw.trim_end();
+        if line.is_empty() && out.last().map_or(true, |l| l.text.is_empty()) {
+            continue;
+        }
+        out.push(Line { t: 0, text: line.to_string() });
+    }
+    while out.last().is_some_and(|l| l.text.is_empty()) {
+        out.pop();
+    }
+    out
+}
+
+/// Best search hit that `field` has lyrics for and, when we know the length, is within a few
+/// seconds of it. The closest length wins.
+fn pick_with(items: &[Value], duration_s: u64, field: fn(&Value) -> Option<String>) -> Option<String> {
     let want = duration_s as f64;
     items
         .iter()
         .filter_map(|it| {
-            let lyrics = synced_of(it)?;
+            let lyrics = field(it)?;
             if duration_s == 0 {
                 return Some((0.0, lyrics));
             }
@@ -617,6 +674,8 @@ pub struct Resolver {
     pub used_network: bool,
     /// Set by `resolve`: the last call failed because of the network or server (worth retrying).
     pub failed: bool,
+    /// Set by `resolve`: the lines returned are plain lyrics (no timing), not synced ones.
+    pub plain: bool,
 }
 
 impl Resolver {
@@ -629,6 +688,7 @@ impl Resolver {
             misses: HashSet::new(),
             used_network: false,
             failed: false,
+            plain: false,
         }
     }
 
@@ -658,6 +718,7 @@ impl Resolver {
     pub fn resolve(&mut self, q: &Query) -> Option<Vec<Line>> {
         self.used_network = false;
         self.failed = false;
+        self.plain = false;
         let plans = plans(&q.title, &q.artist, q.file.as_deref());
         if plans.is_empty() {
             return None;
@@ -699,6 +760,21 @@ impl Resolver {
             }
         }
 
+        // Plain lyrics saved earlier (never preferred over synced ones, which were looked for above).
+        let plain_files: Vec<PathBuf> = self
+            .store
+            .iter()
+            .flat_map(|dir| plans.iter().map(move |p| plain_path(dir, &p.name)))
+            .chain(self.cache_dir.iter().map(|d| plain_path(d, &plans[0].name)))
+            .collect();
+        for path in &plain_files {
+            if let Some(lines) = read_plain(path) {
+                self.note(format!("  using saved plain lyrics: {}", path.display()));
+                self.plain = true;
+                return Some(lines);
+            }
+        }
+
         if self.misses.contains(&q.key) {
             self.note("  skipped: already looked up this run, nothing found");
             return None;
@@ -723,6 +799,18 @@ impl Resolver {
                 self.note(format!("  result: FOUND, {} lines, {saved}", lines.len()));
                 Some(lines)
             }
+            Fetch::Plain(text) => {
+                let lines = plain_lines(&text);
+                if lines.is_empty() {
+                    self.misses.insert(q.key.clone());
+                    self.note("  result: plain lyrics were empty");
+                    return None;
+                }
+                let saved = save_plain(self.store.as_deref(), self.cache_dir.as_deref(), &plans[0].name, &text);
+                self.note(format!("  result: FOUND plain lyrics (no timing), {} lines, {saved}", lines.len()));
+                self.plain = true;
+                Some(lines)
+            }
             Fetch::NotFound => {
                 self.misses.insert(q.key.clone());
                 self.note("  result: not found (no synced lyrics on LRCLIB for this track)");
@@ -740,6 +828,37 @@ impl Resolver {
         let dir = self.cache_dir.as_ref()?;
         Some(dir.join(format!("{}.lrc", sanitize(name))))
     }
+}
+
+/// `<folder>\Artist - Title.txt`: plain lyrics, kept apart from the synced `.lrc` files.
+fn plain_path(dir: &Path, name: &str) -> PathBuf {
+    dir.join(format!("{}.txt", sanitize(name)))
+}
+
+fn read_plain(path: &Path) -> Option<Vec<Line>> {
+    let meta = fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_LRC_BYTES {
+        return None;
+    }
+    let lines = plain_lines(&String::from_utf8_lossy(&fs::read(path).ok()?));
+    (!lines.is_empty()).then_some(lines)
+}
+
+/// Save plain lyrics in the library, else in the cache. Never next to the music (a `.txt` there
+/// would clutter the folder), never over an existing file.
+fn save_plain(store: Option<&Path>, cache: Option<&Path>, name: &str, text: &str) -> String {
+    for dir in store.into_iter().chain(cache) {
+        let path = plain_path(dir, name);
+        let _ = fs::create_dir_all(dir);
+        match write_new(&path, text) {
+            Ok(()) => return format!("saved {}", path.display()),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                return format!("{} already exists, left untouched", path.display())
+            }
+            Err(_) => continue,
+        }
+    }
+    "not saved (no writable folder)".to_string()
 }
 
 /// `<library lyrics folder>\Artist - Title.lrc`
@@ -1130,6 +1249,64 @@ mod tests {
             duration_s: 200,
             file,
         }
+    }
+
+    fn plain_only(duration: f64) -> Value {
+        serde_json::json!({ "duration": duration, "syncedLyrics": null, "plainLyrics": "line one\n\n\nline two  \n" })
+    }
+
+    #[test]
+    fn plain_lines_are_tidied() {
+        let l = plain_lines("\n\nfirst  \n\n\n\nsecond\n  \n");
+        let t: Vec<&str> = l.iter().map(|x| x.text.as_str()).collect();
+        assert_eq!(t, vec!["first", "", "second"]);
+        assert!(l.iter().all(|x| x.t == 0));
+        assert!(plain_lines("   \n\n").is_empty());
+    }
+
+    #[test]
+    fn plain_lyrics_are_used_only_when_nothing_is_synced_and_are_saved_as_txt() {
+        let dir = tmp("plain");
+        let (base, log) = serve(vec![("/api/get", 200, plain_only(200.0).to_string())]);
+        let store = dir.join("lyrics");
+        fs::create_dir_all(&store).unwrap();
+        let mut r = Resolver::new(&base, Some(dir.join("cache")));
+        r.set_store(Some(store.clone()));
+        let lines = r.resolve(&query(Some(dir.join("My Song.mp3")))).expect("plain lyrics");
+        assert!(r.plain);
+        assert_eq!(lines.len(), 3); // line one, blank, line two
+        assert_eq!(fs::read_to_string(store.join("Band - Song.txt")).unwrap(), "line one\n\n\nline two  \n");
+        assert!(!dir.join("My Song.txt").exists() && !dir.join("My Song.lrc").exists(), "nothing next to the music");
+        let requests = log.lock().unwrap().len();
+
+        // A new run reads the saved .txt without asking the server.
+        let mut again = Resolver::new(&base, Some(dir.join("cache")));
+        again.set_store(Some(store));
+        assert_eq!(again.resolve(&query(None)).unwrap(), lines);
+        assert!(again.plain);
+        assert_eq!(log.lock().unwrap().len(), requests);
+    }
+
+    #[test]
+    fn synced_lyrics_found_under_a_later_step_beat_plain_ones() {
+        let dir = tmp("plain-vs-synced");
+        let items = serde_json::json!([hit(200.0, Some(SYNCED))]);
+        let (base, _) = serve(vec![
+            ("/api/get", 200, plain_only(200.0).to_string()),
+            ("/api/search", 200, items.to_string()),
+        ]);
+        let mut r = Resolver::new(&base, Some(dir.join("cache")));
+        let lines = r.resolve(&query(None)).unwrap();
+        assert!(!r.plain);
+        assert_eq!(lines.len(), 2);
+        assert!(!dir.join("cache").join("Band - Song.txt").exists());
+    }
+
+    #[test]
+    fn plain_search_hits_of_the_wrong_length_are_ignored() {
+        let items = serde_json::json!([plain_only(400.0)]);
+        let (base, _) = serve(vec![("/api/search", 200, items.to_string())]);
+        assert_eq!(Api::new(&base).fetch_any(&plans("Song", "Band", None), "", 200), Fetch::NotFound);
     }
 
     #[test]

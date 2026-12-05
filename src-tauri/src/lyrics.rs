@@ -20,6 +20,8 @@ use crate::settings::Settings;
 pub struct Payload {
     pub key: String,
     pub lines: Vec<Line>,
+    /// The lines are plain lyrics without timing (shown as a scrollable block).
+    pub plain: bool,
 }
 
 pub struct LyricsHandle {
@@ -86,6 +88,7 @@ pub fn start(app: &AppHandle) -> mpsc::Sender<Msg> {
                             let payload = Payload {
                                 key: task.query.key.clone(),
                                 lines,
+                                plain: resolver.plain,
                             };
                             let handle = app.state::<LyricsHandle>();
                             if let Ok(mut slot) = handle.latest.lock() {

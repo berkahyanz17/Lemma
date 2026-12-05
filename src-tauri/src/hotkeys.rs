@@ -1,0 +1,238 @@
+//! Global hotkeys: which keys do what, and parsing combos like "Ctrl+Alt+L". Pure, so it is
+//! tested here; `hotkeyrun.rs` registers them with Windows.
+
+use std::collections::BTreeMap;
+
+pub const MOD_ALT: u32 = 1;
+pub const MOD_CONTROL: u32 = 2;
+pub const MOD_SHIFT: u32 = 4;
+pub const MOD_WIN: u32 = 8;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    ShowHide,
+    Pin,
+    Lyrics,
+    ClickThrough,
+    Earlier,
+    Later,
+    ResetTiming,
+    Monitor,
+    Position,
+    SaveSongs,
+    Retry,
+}
+
+impl Action {
+    pub const ALL: [Action; 11] = [
+        Action::ShowHide,
+        Action::Pin,
+        Action::Lyrics,
+        Action::ClickThrough,
+        Action::Earlier,
+        Action::Later,
+        Action::ResetTiming,
+        Action::Monitor,
+        Action::Position,
+        Action::SaveSongs,
+        Action::Retry,
+    ];
+
+    /// Name in `config.json` (`"hotkeys": { "showHide": "Ctrl+Alt+L" }`).
+    pub fn key(self) -> &'static str {
+        match self {
+            Action::ShowHide => "showHide",
+            Action::Pin => "pin",
+            Action::Lyrics => "lyrics",
+            Action::ClickThrough => "clickThrough",
+            Action::Earlier => "earlier",
+            Action::Later => "later",
+            Action::ResetTiming => "resetTiming",
+            Action::Monitor => "monitor",
+            Action::Position => "position",
+            Action::SaveSongs => "saveSongs",
+            Action::Retry => "retry",
+        }
+    }
+
+    pub fn default_combo(self) -> &'static str {
+        match self {
+            Action::ShowHide => "Ctrl+Alt+L",
+            Action::Pin => "Ctrl+Alt+P",
+            Action::Lyrics => "Ctrl+Alt+Y",
+            Action::ClickThrough => "Ctrl+Alt+C",
+            Action::Earlier => "Ctrl+Alt+[",
+            Action::Later => "Ctrl+Alt+]",
+            Action::ResetTiming => "Ctrl+Alt+0",
+            Action::Monitor => "Ctrl+Alt+M",
+            Action::Position => "Ctrl+Alt+A",
+            Action::SaveSongs => "Ctrl+Alt+S",
+            Action::Retry => "Ctrl+Alt+R",
+        }
+    }
+}
+
+/// Modifier bits (`MOD_*`) and a Windows virtual-key code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Combo {
+    pub mods: u32,
+    pub vk: u32,
+}
+
+fn key_code(name: &str) -> Option<u32> {
+    let n = name.to_uppercase();
+    let b = n.as_bytes();
+    if b.len() == 1 {
+        return match b[0] {
+            c @ b'A'..=b'Z' => Some(c as u32),
+            c @ b'0'..=b'9' => Some(c as u32),
+            b'[' => Some(0xDB),
+            b']' => Some(0xDD),
+            b';' => Some(0xBA),
+            b'\'' => Some(0xDE),
+            b',' => Some(0xBC),
+            b'.' => Some(0xBE),
+            b'/' => Some(0xBF),
+            b'\\' => Some(0xDC),
+            b'-' => Some(0xBD),
+            b'=' => Some(0xBB),
+            b'`' => Some(0xC0),
+            _ => None,
+        };
+    }
+    if let Some(num) = n.strip_prefix('F').and_then(|d| d.parse::<u32>().ok()) {
+        if (1..=24).contains(&num) {
+            return Some(0x70 + num - 1);
+        }
+    }
+    match n.as_str() {
+        "SPACE" => Some(0x20),
+        "LEFT" => Some(0x25),
+        "UP" => Some(0x26),
+        "RIGHT" => Some(0x27),
+        "DOWN" => Some(0x28),
+        "HOME" => Some(0x24),
+        "END" => Some(0x23),
+        "PAGEUP" => Some(0x21),
+        "PAGEDOWN" => Some(0x22),
+        "INSERT" => Some(0x2D),
+        "DELETE" => Some(0x2E),
+        _ => None,
+    }
+}
+
+/// "Ctrl+Alt+L", "ctrl + shift + F9", "Win+Alt+Left". At least one of Ctrl, Alt or Win is
+/// required, so a hotkey can never steal ordinary typing.
+pub fn parse_combo(text: &str) -> Result<Combo, String> {
+    let parts: Vec<&str> = if text.trim().ends_with('+') && text.trim().len() > 1 {
+        // "Ctrl+Alt++" means the plus key
+        let t = text.trim().trim_end_matches('+');
+        let mut v: Vec<&str> = t.split('+').map(str::trim).filter(|p| !p.is_empty()).collect();
+        v.push("+");
+        v
+    } else {
+        text.split('+').map(str::trim).filter(|p| !p.is_empty()).collect()
+    };
+    let Some((key, mods_text)) = parts.split_last() else {
+        return Err("empty".into());
+    };
+    let mut mods = 0;
+    for m in mods_text {
+        mods |= match m.to_lowercase().as_str() {
+            "ctrl" | "control" => MOD_CONTROL,
+            "alt" => MOD_ALT,
+            "shift" => MOD_SHIFT,
+            "win" | "windows" | "super" => MOD_WIN,
+            other => return Err(format!("unknown modifier \"{other}\"")),
+        };
+    }
+    if mods & (MOD_CONTROL | MOD_ALT | MOD_WIN) == 0 {
+        return Err("needs Ctrl, Alt or Win".into());
+    }
+    let vk = key_code(key).ok_or_else(|| format!("unknown key \"{key}\""))?;
+    Ok(Combo { mods, vk })
+}
+
+/// The combos to register: defaults, overridden per action by the `hotkeys` object in
+/// `config.json`. An empty string (or "off" / "none") turns an action's hotkey off.
+/// Returns the bindings and a list of problems (bad combos, two actions on one combo).
+pub fn bindings(overrides: &BTreeMap<String, String>) -> (Vec<(Action, Combo, String)>, Vec<String>) {
+    let mut out: Vec<(Action, Combo, String)> = Vec::new();
+    let mut problems = Vec::new();
+    for action in Action::ALL {
+        let text = overrides
+            .get(action.key())
+            .map(|s| s.trim().to_string())
+            .unwrap_or_else(|| action.default_combo().to_string());
+        if matches!(text.to_lowercase().as_str(), "" | "off" | "none") {
+            continue;
+        }
+        match parse_combo(&text) {
+            Err(e) => problems.push(format!("{}: \"{text}\" is not a valid hotkey ({e}); skipped", action.key())),
+            Ok(c) => {
+                if let Some((other, _, _)) = out.iter().find(|(_, o, _)| *o == c) {
+                    problems.push(format!(
+                        "{}: \"{text}\" is already used by {}; skipped",
+                        action.key(),
+                        other.key()
+                    ));
+                } else {
+                    out.push((action, c, text));
+                }
+            }
+        }
+    }
+    for key in overrides.keys() {
+        if !Action::ALL.iter().any(|a| a.key() == key) {
+            problems.push(format!("hotkeys: unknown action \"{key}\" ignored"));
+        }
+    }
+    (out, problems)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_combos() {
+        assert_eq!(parse_combo("Ctrl+Alt+L"), Ok(Combo { mods: MOD_CONTROL | MOD_ALT, vk: 0x4C }));
+        assert_eq!(parse_combo(" ctrl + shift + f9 "), Ok(Combo { mods: MOD_CONTROL | MOD_SHIFT, vk: 0x78 }));
+        assert_eq!(parse_combo("Ctrl+Alt+["), Ok(Combo { mods: MOD_CONTROL | MOD_ALT, vk: 0xDB }));
+        assert_eq!(parse_combo("Win+Left"), Ok(Combo { mods: MOD_WIN, vk: 0x25 }));
+        assert_eq!(parse_combo("Ctrl+Alt+0"), Ok(Combo { mods: MOD_CONTROL | MOD_ALT, vk: 0x30 }));
+    }
+
+    #[test]
+    fn rejects_unsafe_or_unknown_combos() {
+        assert!(parse_combo("L").is_err(), "a bare key would steal typing");
+        assert!(parse_combo("Shift+L").is_err(), "shift alone is not enough");
+        assert!(parse_combo("Ctrl+Alt").is_err());
+        assert!(parse_combo("Ctrl+Foo+L").is_err());
+        assert!(parse_combo("Ctrl+Alt+Banana").is_err());
+        assert!(parse_combo("").is_err());
+    }
+
+    #[test]
+    fn defaults_are_valid_and_distinct() {
+        let (b, problems) = bindings(&BTreeMap::new());
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(b.len(), Action::ALL.len());
+    }
+
+    #[test]
+    fn overrides_disable_replace_and_report_problems() {
+        let mut o = BTreeMap::new();
+        o.insert("pin".to_string(), "".to_string());
+        o.insert("retry".to_string(), "Ctrl+Alt+F5".to_string());
+        o.insert("monitor".to_string(), "nonsense".to_string());
+        o.insert("position".to_string(), "Ctrl+Alt+L".to_string()); // taken by showHide
+        o.insert("bogus".to_string(), "Ctrl+Alt+Q".to_string());
+        let (b, problems) = bindings(&o);
+        assert!(!b.iter().any(|(a, _, _)| *a == Action::Pin));
+        assert!(!b.iter().any(|(a, _, _)| *a == Action::Monitor));
+        assert!(!b.iter().any(|(a, _, _)| *a == Action::Position));
+        assert!(b.iter().any(|(a, c, _)| *a == Action::Retry && c.vk == 0x74));
+        assert_eq!(problems.len(), 3, "{problems:?}");
+    }
+}

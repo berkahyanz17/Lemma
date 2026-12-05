@@ -7,9 +7,10 @@ use std::time::{Duration, Instant};
 
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewWindow, Wry};
 
 use crate::batchrun::Job;
+use crate::hotkeys::Action;
 use crate::model::RETRY_EPOCH;
 use crate::settings::{self, Align, Config, Settings};
 
@@ -320,6 +321,86 @@ fn monitor_text(app: &AppHandle, config: &Config) -> String {
     format!("Monitor: {} of {} (click to switch)", at + 1, names.len().max(1))
 }
 
+/// Tray items that a hotkey can change, so their check marks and texts stay right.
+pub struct TrayHandles {
+    click_through: CheckMenuItem<Wry>,
+    downloads: CheckMenuItem<Wry>,
+    reset: MenuItem<Wry>,
+    monitor: MenuItem<Wry>,
+    align: MenuItem<Wry>,
+}
+
+/// Do what a tray item or a hotkey asks. One place, so both behave the same.
+pub fn run_action(app: &AppHandle, action: Action) {
+    let tray = app.state::<TrayHandles>();
+    // Move by a step; the clamp lives in `Settings::update`.
+    let nudge = |delta: i64| {
+        let c = apply(app, |c| c.lyrics_offset_ms += delta);
+        let _ = tray.reset.set_text(offset_text(c.lyrics_offset_ms));
+    };
+    match action {
+        Action::ShowHide => {
+            let state = app.state::<OverlayState>();
+            let hidden = state.user_hidden.load(Ordering::Relaxed);
+            state.user_hidden.store(!hidden, Ordering::Relaxed);
+        }
+        // Pin and the lyrics button live in the UI (remembered there), so the UI does these.
+        Action::Pin => {
+            let _ = app.emit("lemma://hotkey", "pin");
+        }
+        Action::Lyrics => {
+            let _ = app.emit("lemma://hotkey", "lyrics");
+        }
+        Action::ClickThrough => {
+            let want = !app.state::<Settings>().get().click_through;
+            let c = apply(app, |c| c.click_through = want);
+            let _ = tray.click_through.set_checked(c.click_through);
+        }
+        Action::Earlier => nudge(-OFFSET_STEP_MS),
+        Action::Later => nudge(OFFSET_STEP_MS),
+        Action::ResetTiming => {
+            let c = apply(app, |c| c.lyrics_offset_ms = 0);
+            let _ = tray.reset.set_text(offset_text(c.lyrics_offset_ms));
+        }
+        Action::Monitor => {
+            let (names, primary) = monitors(app);
+            let current = app.state::<Settings>().get().monitor.or(primary.clone());
+            if let Some(next) = settings::next_monitor(&names, current.as_deref()) {
+                // The primary monitor is stored as "no choice", so it stays primary if that changes.
+                let stored = if Some(&next) == primary.as_ref() { None } else { Some(next) };
+                let c = apply(app, |c| c.monitor = stored);
+                let _ = tray.monitor.set_text(monitor_text(app, &c));
+            }
+        }
+        Action::Position => {
+            let c = apply(app, |c| c.align = c.align.next());
+            let _ = tray
+                .align
+                .set_text(format!("Position: {} (click to switch)", c.align.label()));
+        }
+        Action::SaveSongs => {
+            let want = !app.state::<Settings>().get().downloads;
+            let root = app.state::<Settings>().get().library_root;
+            if want && crate::library::downloaded_dir(root.as_deref()).is_none() {
+                // Saving songs needs a library folder: ask for one instead.
+                let _ = tray.downloads.set_checked(false);
+                app.state::<OverlayState>().user_hidden.store(false, Ordering::Relaxed);
+                let _ = app.emit("lemma://setup", "library");
+            } else {
+                let c = apply(app, |c| c.downloads = want);
+                let _ = tray.downloads.set_checked(c.downloads);
+                if !c.downloads {
+                    crate::downloadrun::cancel();
+                }
+            }
+        }
+        // Lyrics and cover, for VLC and for Spotify / YouTube Music alike.
+        Action::Retry => {
+            RETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let handle = app.handle().clone();
     let config = app.state::<Settings>().get();
@@ -410,21 +491,20 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         ],
     )?;
 
+    app.manage(TrayHandles {
+        click_through: click_through.clone(),
+        downloads: downloads.clone(),
+        reset: reset.clone(),
+        monitor: monitor.clone(),
+        align: align.clone(),
+    });
+
     let mut tray = TrayIconBuilder::with_id(crate::batchrun::TRAY_ID)
         .tooltip("Lemma")
         .menu(&menu)
         .on_menu_event(move |app, event| {
-            // Move by a step; the clamp lives in `Settings::update`.
-            let nudge = |delta: i64| {
-                let c = apply(app, |c| c.lyrics_offset_ms += delta);
-                let _ = reset.set_text(offset_text(c.lyrics_offset_ms));
-            };
             match event.id.as_ref() {
-                "toggle" => {
-                    let state = app.state::<OverlayState>();
-                    let hidden = state.user_hidden.load(Ordering::Relaxed);
-                    state.user_hidden.store(!hidden, Ordering::Relaxed);
-                }
+                "toggle" => run_action(app, Action::ShowHide),
                 "lyrics" => {
                     let want = !app.state::<Settings>().get().lyrics;
                     let c = apply(app, |c| c.lyrics = want);
@@ -440,22 +520,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                     let c = apply(app, |c| c.visualizer = want);
                     let _ = viz.set_checked(c.visualizer);
                 }
-                "downloads" => {
-                    let want = !app.state::<Settings>().get().downloads;
-                    let root = app.state::<Settings>().get().library_root;
-                    if want && crate::library::downloaded_dir(root.as_deref()).is_none() {
-                        // Downloads need a library folder: ask for one instead.
-                        let _ = downloads.set_checked(false);
-                        app.state::<OverlayState>().user_hidden.store(false, Ordering::Relaxed);
-                        let _ = app.emit("lemma://setup", "library");
-                    } else {
-                        let c = apply(app, |c| c.downloads = want);
-                        let _ = downloads.set_checked(c.downloads);
-                        if !c.downloads {
-                            crate::downloadrun::cancel();
-                        }
-                    }
-                }
+                "downloads" => run_action(app, Action::SaveSongs),
                 "subtitles" => {
                     let want = !app.state::<Settings>().get().subtitles;
                     let c = apply(app, |c| c.subtitles = want);
@@ -466,34 +531,13 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                     let c = apply(app, |c| c.clock = want);
                     let _ = clock.set_checked(c.clock);
                 }
-                "click-through" => {
-                    let want = !app.state::<Settings>().get().click_through;
-                    let c = apply(app, |c| c.click_through = want);
-                    let _ = click_through.set_checked(c.click_through);
-                }
-                "earlier" => nudge(-OFFSET_STEP_MS),
-                "later" => nudge(OFFSET_STEP_MS),
-                "reset" => {
-                    let c = apply(app, |c| c.lyrics_offset_ms = 0);
-                    let _ = reset.set_text(offset_text(c.lyrics_offset_ms));
-                }
-                "monitor" => {
-                    let (names, primary) = monitors(app);
-                    let current = app.state::<Settings>().get().monitor.or(primary.clone());
-                    if let Some(next) = settings::next_monitor(&names, current.as_deref()) {
-                        // The primary monitor is stored as "no choice", so it stays primary if that changes.
-                        let stored = if Some(&next) == primary.as_ref() { None } else { Some(next) };
-                        let c = apply(app, |c| c.monitor = stored);
-                        let _ = monitor.set_text(monitor_text(app, &c));
-                    }
-                }
-                "align" => {
-                    let c = apply(app, |c| c.align = c.align.next());
-                    let _ = align.set_text(format!("Position: {} (click to switch)", c.align.label()));
-                }
-                "retry" => {
-                    RETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
-                }
+                "click-through" => run_action(app, Action::ClickThrough),
+                "earlier" => run_action(app, Action::Earlier),
+                "later" => run_action(app, Action::Later),
+                "reset" => run_action(app, Action::ResetTiming),
+                "monitor" => run_action(app, Action::Monitor),
+                "align" => run_action(app, Action::Position),
+                "retry" => run_action(app, Action::Retry),
                 "batch-lyrics" => {
                     crate::batchrun::toggle(app, Job::Lyrics, fetch_lyrics.clone(), fetch_covers.clone());
                 }

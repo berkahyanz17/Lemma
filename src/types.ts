@@ -25,6 +25,8 @@ export interface LyricLine {
 export interface Lyrics {
   key: string;
   lines: LyricLine[];
+  /** Plain lyrics without timing: shown as a scrollable block instead of following the song. */
+  plain?: boolean;
 }
 
 /** Live settings from the tray (config.json). */

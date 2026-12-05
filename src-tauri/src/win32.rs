@@ -3,13 +3,13 @@
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_VOLUME_DOWN,
-    VK_VOLUME_UP,
+    RegisterHotKey, SendInput, HOT_KEY_MODIFIERS, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+    MOD_NOREPEAT, VIRTUAL_KEY, VK_VOLUME_DOWN, VK_VOLUME_UP,
 };
 use windows::Win32::UI::Shell::SHQueryUserNotificationState;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetWindowLongPtrW, GetWindowRect, SetWindowLongPtrW, GWL_EXSTYLE,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    GetCursorPos, GetMessageW, GetWindowLongPtrW, GetWindowRect, SetWindowLongPtrW, GWL_EXSTYLE, MSG,
+    WM_HOTKEY, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 /// Cursor position relative to the window's top-left corner, in logical px.
@@ -86,6 +86,27 @@ pub fn volume_keys(steps: i32) {
     if !events.is_empty() {
         unsafe {
             SendInput(&events, std::mem::size_of::<INPUT>() as i32);
+        }
+    }
+}
+
+/// Register a global hotkey for the calling thread (its messages arrive in this thread's queue,
+/// so the same thread must run `next_hotkey`). `mods` are `hotkeys::MOD_*` bits.
+pub fn register_hotkey(id: i32, mods: u32, vk: u32) -> Result<(), String> {
+    unsafe { RegisterHotKey(None, id, HOT_KEY_MODIFIERS(mods) | MOD_NOREPEAT, vk) }.map_err(|e| e.to_string())
+}
+
+/// Block until one of this thread's hotkeys is pressed; returns its id. `None` when the message
+/// loop ends or fails.
+pub fn next_hotkey() -> Option<i32> {
+    loop {
+        let mut msg = MSG::default();
+        let got = unsafe { GetMessageW(&mut msg, None, 0, 0) };
+        if got.0 <= 0 {
+            return None;
+        }
+        if msg.message == WM_HOTKEY {
+            return Some(msg.wParam.0 as i32);
         }
     }
 }

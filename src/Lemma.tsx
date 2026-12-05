@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import { motion } from "motion/react";
 import { call, on } from "./bridge";
 import { hitRect, NO_HIT, SIZE, TOP, type Mode } from "./layout";
-import { appLabel, Art, Controls, type Toggles, Equalizer, LyricsBlock, PauseGlyph, Progress, QuitButton } from "./parts";
+import { appLabel, Art, Controls, type Toggles, Equalizer, LyricsBlock, PauseGlyph, PlainLyrics, Progress, QuitButton } from "./parts";
 import { usePersisted } from "./usePersisted";
 import { useClock } from "./useClock";
 import { useAccent } from "./useAccent";
@@ -52,6 +52,18 @@ export default function Lemma() {
   // The window is click-through, so the webview can't see the cursor on its own:
   // the native side tracks it and tells us when it is over the pill.
   useEffect(() => on<boolean>("lemma://over", setOver), [setOver]);
+
+  // Hotkeys that change UI-side state (pin, lyrics on/off). Refs so the listener sees the latest values.
+  const uiState = useRef({ pinned, showLyrics });
+  uiState.current = { pinned, showLyrics };
+  useEffect(
+    () =>
+      on<string>("lemma://hotkey", (action) => {
+        if (action === "pin") setPinned(!uiState.current.pinned);
+        else if (action === "lyrics") setShowLyrics(!uiState.current.showLyrics);
+      }),
+    [setPinned, setShowLyrics],
+  );
 
   // The tray's "VLC setup..." item.
   useEffect(
@@ -107,9 +119,12 @@ export default function Lemma() {
   const available = settings.lyrics ? fetched : null;
   // Hidden lyrics behave as if there were none: no lyric block, no lyric line in the peek.
   const lyrics = showLyrics ? available : null;
-  const lyricIdx = useLyricIndex(lyrics, state, receivedAt, settings.lyricsOffsetMs);
+  // Plain lyrics have no timing: they are a scrollable block and nothing follows the song.
+  const synced = lyrics && !lyrics.plain ? lyrics : null;
+  const plainLines = lyrics?.plain ? lyrics.lines.map((l) => l.text) : null;
+  const lyricIdx = useLyricIndex(synced, state, receivedAt, settings.lyricsOffsetMs);
   const hasLyrics = lyrics !== null;
-  const lines = lyrics?.lines ?? [];
+  const lines = synced?.lines ?? [];
   const curLyric = lyricIdx >= 0 ? lines[lyricIdx]?.text ?? "" : "";
   const prevLyric = lyricIdx > 0 ? lines[lyricIdx - 1]?.text ?? "" : "";
   const nextLyric = lines[lyricIdx + 1]?.text ?? "";
@@ -162,6 +177,8 @@ export default function Lemma() {
   // One mouse notch is 100 units; smooth trackpad scrolling adds up to the same.
   const onWheel = (e: WheelEvent<HTMLDivElement>) => {
     if (mode !== "expanded" && mode !== "lyrics") return;
+    // Over plain lyrics the wheel scrolls the text instead.
+    if ((e.target as HTMLElement).closest?.(".plain-lyrics")) return;
     wheelAcc.current += e.deltaY;
     const notches = Math.trunc(wheelAcc.current / WHEEL_NOTCH);
     if (notches === 0) return;
@@ -249,7 +266,13 @@ export default function Lemma() {
             toggles={toggles}
             vlcLink={vlcLink}
             onSetup={openSetup}
-            lyrics={<LyricsBlock idx={lyricIdx} prev={prevLyric} cur={curLyric} next={nextLyric} />}
+            lyrics={
+              plainLines ? (
+                <PlainLyrics key={state.trackKey} lines={plainLines} />
+              ) : (
+                <LyricsBlock idx={lyricIdx} prev={prevLyric} cur={curLyric} next={nextLyric} />
+              )
+            }
           />
         </Layer>
 
