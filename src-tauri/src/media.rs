@@ -35,7 +35,7 @@ pub struct MediaHandle {
 }
 
 impl MediaHandle {
-    fn send(&self, cmd: Cmd) {
+    pub fn send(&self, cmd: Cmd) {
         if let Ok(tx) = self.tx.lock() {
             let _ = tx.send(cmd);
         }

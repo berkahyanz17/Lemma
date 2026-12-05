@@ -21,10 +21,13 @@ pub enum Action {
     Position,
     SaveSongs,
     Retry,
+    PlayPause,
+    Prev,
+    Next,
 }
 
 impl Action {
-    pub const ALL: [Action; 11] = [
+    pub const ALL: [Action; 14] = [
         Action::ShowHide,
         Action::Pin,
         Action::Lyrics,
@@ -36,6 +39,9 @@ impl Action {
         Action::Position,
         Action::SaveSongs,
         Action::Retry,
+        Action::PlayPause,
+        Action::Prev,
+        Action::Next,
     ];
 
     /// Name in `config.json` (`"hotkeys": { "showHide": "Ctrl+Alt+L" }`).
@@ -52,12 +58,15 @@ impl Action {
             Action::Position => "position",
             Action::SaveSongs => "saveSongs",
             Action::Retry => "retry",
+            Action::PlayPause => "playPause",
+            Action::Prev => "prev",
+            Action::Next => "next",
         }
     }
 
     pub fn default_combo(self) -> &'static str {
         match self {
-            Action::ShowHide => "Ctrl+Alt+L",
+            Action::ShowHide => "Ctrl+Alt+H",
             Action::Pin => "Ctrl+Alt+P",
             Action::Lyrics => "Ctrl+Alt+Y",
             Action::ClickThrough => "Ctrl+Alt+C",
@@ -68,6 +77,9 @@ impl Action {
             Action::Position => "Ctrl+Alt+A",
             Action::SaveSongs => "Ctrl+Alt+S",
             Action::Retry => "Ctrl+Alt+R",
+            Action::PlayPause => "Ctrl+Alt+K",
+            Action::Prev => "Ctrl+Alt+J",
+            Action::Next => "Ctrl+Alt+L",
         }
     }
 }
@@ -221,12 +233,34 @@ mod tests {
     }
 
     #[test]
+    fn media_keys_are_k_j_l_and_show_hide_moved_to_h() {
+        let (b, _) = bindings(&BTreeMap::new());
+        let combo = |a: Action| b.iter().find(|(x, _, _)| *x == a).map(|(_, c, _)| *c).unwrap();
+        let ca = MOD_CONTROL | MOD_ALT;
+        assert_eq!(combo(Action::PlayPause), Combo { mods: ca, vk: 0x4B });
+        assert_eq!(combo(Action::Prev), Combo { mods: ca, vk: 0x4A });
+        assert_eq!(combo(Action::Next), Combo { mods: ca, vk: 0x4C });
+        assert_eq!(combo(Action::ShowHide), Combo { mods: ca, vk: 0x48 });
+    }
+
+    #[test]
+    fn an_old_show_hide_override_on_l_makes_next_skip_not_crash() {
+        // A config that still binds showHide to Ctrl+Alt+L keeps it; next is then skipped and reported.
+        let mut o = BTreeMap::new();
+        o.insert("showHide".to_string(), "Ctrl+Alt+L".to_string());
+        let (b, problems) = bindings(&o);
+        assert!(b.iter().any(|(a, _, _)| *a == Action::ShowHide));
+        assert!(!b.iter().any(|(a, _, _)| *a == Action::Next));
+        assert_eq!(problems.len(), 1, "{problems:?}");
+    }
+
+    #[test]
     fn overrides_disable_replace_and_report_problems() {
         let mut o = BTreeMap::new();
         o.insert("pin".to_string(), "".to_string());
         o.insert("retry".to_string(), "Ctrl+Alt+F5".to_string());
         o.insert("monitor".to_string(), "nonsense".to_string());
-        o.insert("position".to_string(), "Ctrl+Alt+L".to_string()); // taken by showHide
+        o.insert("position".to_string(), "Ctrl+Alt+H".to_string()); // taken by showHide
         o.insert("bogus".to_string(), "Ctrl+Alt+Q".to_string());
         let (b, problems) = bindings(&o);
         assert!(!b.iter().any(|(a, _, _)| *a == Action::Pin));

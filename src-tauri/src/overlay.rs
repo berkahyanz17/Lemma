@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, W
 
 use crate::batchrun::Job;
 use crate::hotkeys::Action;
-use crate::model::RETRY_EPOCH;
+use crate::model::{Cmd, RETRY_EPOCH};
 use crate::settings::{self, Align, Config, Settings};
 
 /// Logical size of the transparent canvas. Keep in sync with `CANVAS` in src/layout.ts.
@@ -398,6 +398,10 @@ pub fn run_action(app: &AppHandle, action: Action) {
         Action::Retry => {
             RETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
         }
+        // Playback: the same commands the island's buttons send.
+        Action::PlayPause => app.state::<crate::media::MediaHandle>().send(Cmd::Toggle),
+        Action::Prev => app.state::<crate::media::MediaHandle>().send(Cmd::Prev),
+        Action::Next => app.state::<crate::media::MediaHandle>().send(Cmd::Next),
     }
 }
 

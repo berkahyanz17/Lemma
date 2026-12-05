@@ -304,7 +304,10 @@ Global, so they work whichever app has focus. All use Ctrl+Alt:
 
 | Keys | Action |
 |---|---|
-| Ctrl+Alt+L | Show / hide the island |
+| Ctrl+Alt+K | Play / pause |
+| Ctrl+Alt+J | Previous track |
+| Ctrl+Alt+L | Next track |
+| Ctrl+Alt+H | Show / hide the island |
 | Ctrl+Alt+P | Pin / unpin |
 | Ctrl+Alt+Y | Lyrics on / off |
 | Ctrl+Alt+C | Click-through on / off |
@@ -316,7 +319,11 @@ Global, so they work whichever app has focus. All use Ctrl+Alt:
 | Ctrl+Alt+S | Save playing Spotify / YouTube Music songs on / off (asks for a library folder if none) |
 | Ctrl+Alt+R | Retry lyrics and cover for this track (VLC and Spotify / YouTube Music) |
 
-They do the same thing as the matching tray items, and the tray check marks follow. To change one, add a `hotkeys`
+Play / pause, previous and next control the player the island is showing (Windows media session or VLC), the same as
+its buttons. Show / hide used to be Ctrl+Alt+L; if your `config.json` still sets `"showHide": "Ctrl+Alt+L"`, that
+wins and Next is skipped (see `hotkeys.log`): remove the entry or pick another combo.
+
+The others do the same thing as the matching tray items, and the tray check marks follow. To change one, add a `hotkeys`
 object to `%APPDATA%\lemma\config.json` and restart Lemma:
 
 ```json
@@ -324,7 +331,7 @@ object to `%APPDATA%\lemma\config.json` and restart Lemma:
 ```
 
 Names: `showHide`, `pin`, `lyrics`, `clickThrough`, `earlier`, `later`, `resetTiming`, `monitor`, `position`,
-`saveSongs`, `retry`. An empty string turns that hotkey off. Combos need Ctrl, Alt or Win (so they never steal normal
+`saveSongs`, `retry`, `playPause`, `prev`, `next`. An empty string turns that hotkey off. Combos need Ctrl, Alt or Win (so they never steal normal
 typing) plus a letter, digit, F1-F24, arrow/Home/End/Page keys, Space, or one of `[ ] ; ' , . / \ - = \``. A combo
 that another app already owns, or a typo, is skipped and written to `%APPDATA%\lemma\hotkeys.log`. On some
 European layouts Ctrl+Alt is AltGr, which can clash with typing characters; change the combo there.
