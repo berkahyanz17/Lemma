@@ -83,10 +83,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           KEEP="v${{ steps.ver.outputs.version }}"
-          gh release list --limit 1000 --json tagName --jq '.[].tagName' \
-            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
-            | grep -vx "$KEEP" \
-            | while read -r tag; do
-                echo "deleting $tag"
-                gh release delete "$tag" --cleanup-tag --yes || echo "could not delete $tag"
-              done
+          # grep exits 1 when it prints nothing (the first release, or nothing older): that is fine.
+          OLD="$(gh release list --limit 1000 --json tagName --jq '.[].tagName' \
+            | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } \
+            | { grep -vx "$KEEP" || true; })"
+          for tag in $OLD; do
+            echo "deleting $tag"
+            gh release delete "$tag" --cleanup-tag --yes || echo "could not delete $tag"
+          done
+          echo "kept $KEEP"
