@@ -110,7 +110,7 @@ export default function FullLyrics() {
       </button>
 
       <header className="fl-head">
-        <Art src={art} size={96} radius={18} />
+        <Art src={art} size={64} radius={12} />
         <div className="fl-meta">
           <div className="fl-title">{state.title || "Nothing playing"}</div>
           <div className="fl-artist">{state.artist || state.album || ""}</div>

@@ -10,7 +10,7 @@ export function centreOffset(boxHeight: number, top: number, height: number): nu
 export function emphasis(distance: number): { opacity: number; blur: number } {
   const d = Math.abs(distance);
   if (d === 0) return { opacity: 1, blur: 0 };
-  return { opacity: Math.max(0.12, 0.5 - (d - 1) * 0.12), blur: Math.min(3, d * 0.9) };
+  return { opacity: Math.max(0.15, 0.55 - (d - 1) * 0.12), blur: Math.min(1.5, d * 0.4) };
 }
 
 /** Wheel movement that moves the lyrics by hand is limited to what the list can scroll. */
