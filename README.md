@@ -43,7 +43,7 @@ Tray icon (groups are one level deep, and each row shows its hotkey at the right
 
 - **Show / hide Lemma**
 - **Appearance**: Position, Monitor, Clock in the small island, Click-through, Live equalizer
-- **Theme**: Default, Light, Glossy, Vibrant, Midnight, Ember (check mark on the one in use), Next theme
+- **Theme**: Default, Light, Glossy, Vibrant, Rose, Midnight, Ember (check mark on the one in use), Next theme
 - **Control**: Play / pause, Previous, Next, Pin / unpin, Show / hide lyrics
 - **Lyrics timing**: earlier, later, reset
 - **Lyrics and covers**: Fetch lyrics, Fetch cover art, Retry for this track, download lyrics / covers for the whole VLC playlist

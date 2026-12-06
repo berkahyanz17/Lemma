@@ -21,12 +21,21 @@ pub enum Theme {
     Light,
     Glossy,
     Vibrant,
+    Rose,
     Midnight,
     Ember,
 }
 
 impl Theme {
-    pub const ALL: [Theme; 6] = [Theme::Default, Theme::Light, Theme::Glossy, Theme::Vibrant, Theme::Midnight, Theme::Ember];
+    pub const ALL: [Theme; 7] = [
+        Theme::Default,
+        Theme::Light,
+        Theme::Glossy,
+        Theme::Vibrant,
+        Theme::Rose,
+        Theme::Midnight,
+        Theme::Ember,
+    ];
 
     /// The next one in the list, wrapping around.
     pub fn next(self) -> Theme {
@@ -41,6 +50,7 @@ impl Theme {
             Theme::Light => "light",
             Theme::Glossy => "glossy",
             Theme::Vibrant => "vibrant",
+            Theme::Rose => "rose",
             Theme::Midnight => "midnight",
             Theme::Ember => "ember",
         }
@@ -52,6 +62,7 @@ impl Theme {
             Theme::Light => "Light",
             Theme::Glossy => "Glossy",
             Theme::Vibrant => "Vibrant (follows the cover)",
+            Theme::Rose => "Rose",
             Theme::Midnight => "Midnight",
             Theme::Ember => "Ember",
         }

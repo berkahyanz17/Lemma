@@ -45,12 +45,24 @@
 
 /* Vibrant: the pill takes the colour of the cover (--accent is set from the cover art). */
 [data-theme="vibrant"] {
+  --accent: #ff6fa5; /* used when the cover has no clear colour */
+}
+/* On .stage, not :root: that is the element that carries the cover's accent, and a token built from
+   var(--accent) only sees the value that exists where it is declared. */
+[data-theme="vibrant"] .stage {
   --pill-bg: color-mix(in srgb, var(--accent) 26%, #07070a);
   --art-from: color-mix(in srgb, var(--accent) 30%, #1a1a1f);
   --art-to: color-mix(in srgb, var(--accent) 12%, #0c0c10);
-  --accent: #ff6fa5;
 }
 [data-theme="vibrant"] .pill { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12), 0 8px 24px var(--pill-shadow); }
+
+/* Rose: a fixed wine-pink pill; the accent still follows the cover (pink when the cover has no colour). */
+[data-theme="rose"] {
+  --pill-bg: #4a2134;
+  --art-from: #6b3150;
+  --art-to: #35172a;
+  --accent: #ff6fa5;
+}
 
 /* Midnight: deep blue. */
 [data-theme="midnight"] {

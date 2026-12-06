@@ -45,7 +45,7 @@ export interface Settings {
   theme: ThemeName;
 }
 
-export const THEMES = ["default", "light", "glossy", "vibrant", "midnight", "ember"] as const;
+export const THEMES = ["default", "light", "glossy", "vibrant", "rose", "midnight", "ember"] as const;
 export type ThemeName = (typeof THEMES)[number];
 
 /** Cover art fetched from the web for a track whose player gave none. */
