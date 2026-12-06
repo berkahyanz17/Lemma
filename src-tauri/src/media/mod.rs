@@ -212,6 +212,30 @@ fn warm_next(
     }
 }
 
+/// How many following tracks "Up next" lists.
+const UP_NEXT_COUNT: usize = 3;
+
+/// The "Up next" names for the current VLC track, read from the playlist once per track.
+#[derive(Default)]
+struct UpNext {
+    key: String,
+    names: Vec<String>,
+}
+
+/// With VLC playing a local file, fill `state.up_next` (the file path turns up a moment after the
+/// title, so a later poll may fill it in). Other sources have none.
+fn fill_up_next(vlc: &Vlc, state: &mut MediaState, cache: &mut UpNext) {
+    if state.app != "VLC" || !state.active {
+        return;
+    }
+    let Some(file) = &state.file else { return };
+    if cache.key != state.track_key {
+        cache.key = state.track_key.clone();
+        cache.names = vlc.playlist().map(|items| vlc::next_names(&items, file, UP_NEXT_COUNT)).unwrap_or_default();
+    }
+    state.up_next = cache.names.clone();
+}
+
 fn run(
     app: AppHandle,
     rx: mpsc::Receiver<Cmd>,
@@ -227,6 +251,7 @@ fn run(
     let mut last_cover_id = String::new();
     let mut cover_patience = (String::new(), 0u32);
     let mut last_warm_key = String::new();
+    let mut up_next = UpNext::default();
     let mut trigger = Trigger::default();
     let mut last_poll = Instant::now();
     let mut seen_epoch = RETRY_EPOCH.load(Ordering::Relaxed);
@@ -248,6 +273,7 @@ fn run(
 
         let mut next = reader.read();
         next.track_key = next.compute_track_key();
+        fill_up_next(&reader.vlc, &mut next, &mut up_next);
 
         // Tell the UI when VLC's web interface starts or stops answering, or wants another password.
         let link = reader.vlc.link();
@@ -350,6 +376,24 @@ pub fn media_next(handle: State<'_, MediaHandle>) {
 #[tauri::command]
 pub fn media_prev(handle: State<'_, MediaHandle>) {
     handle.send(Cmd::Prev);
+}
+
+/// VLC only: toggle shuffle.
+#[tauri::command]
+pub fn media_shuffle(handle: State<'_, MediaHandle>) {
+    handle.send(Cmd::Shuffle);
+}
+
+/// VLC only: off, repeat the playlist, repeat one track, off...
+#[tauri::command]
+pub fn media_repeat(handle: State<'_, MediaHandle>) {
+    handle.send(Cmd::Repeat);
+}
+
+/// VLC only: change VLC's own volume by this many wheel steps (positive = louder).
+#[tauri::command]
+pub fn media_volume(handle: State<'_, MediaHandle>, steps: i32) {
+    handle.send(Cmd::Volume(steps.clamp(-5, 5)));
 }
 
 #[tauri::command]

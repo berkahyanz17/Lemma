@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde_json::Value;
 
-use crate::media::model::{Cmd, MediaState};
+use crate::media::model::{Cmd, MediaState, Repeat};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(250);
 const IO_TIMEOUT: Duration = Duration::from_millis(1500);
@@ -138,6 +138,24 @@ pub struct Vlc {
     /// Set after a failed request; no requests are made before this instant.
     retry_at: Option<Instant>,
     link: Link,
+    /// The repeat state at the last read, so one press can move to the next one.
+    repeat: Repeat,
+}
+
+/// VLC's volume runs 0..=512, where 256 is 100%. One wheel notch moves it by about 5%.
+const VOLUME_STEP: i32 = 13;
+
+/// VLC's `volume` command for a number of steps (positive = louder). `+` is sent as `%2B` so the
+/// web server doesn't read it as a space.
+pub fn volume_path(steps: i32) -> String {
+    let by = steps.saturating_mul(VOLUME_STEP);
+    let val = if by >= 0 { format!("%2B{by}") } else { by.to_string() };
+    format!("/requests/status.json?command=volume&val={val}")
+}
+
+/// VLC's raw volume (0..=512, 256 = 100%) as a percent, capped at 200.
+fn volume_percent(raw: f64) -> u8 {
+    (raw.max(0.0) * 100.0 / 256.0).round().min(200.0) as u8
 }
 
 impl Vlc {
@@ -151,6 +169,7 @@ impl Vlc {
             file_tries: 0,
             retry_at: None,
             link: Link::Down,
+            repeat: Repeat::Off,
         }
     }
 
@@ -186,6 +205,7 @@ impl Vlc {
         let json: Value = serde_json::from_slice(&resp.body).ok()?;
         let st = parse_status(&json)?;
 
+        self.repeat = st.repeat;
         if st.key != self.track_key {
             self.track_key = st.key.clone();
             self.art = None;
@@ -214,6 +234,10 @@ impl Vlc {
             art: self.art.clone(),
             track_key: String::new(),
             sources: 0,
+            shuffle: st.shuffle,
+            repeat: st.repeat,
+            volume: st.volume,
+            up_next: Vec::new(),
             file: self.file.clone(),
         })
     }
@@ -224,6 +248,21 @@ impl Vlc {
             Cmd::Next => "/requests/status.json?command=pl_next".to_string(),
             Cmd::Prev => "/requests/status.json?command=pl_previous".to_string(),
             Cmd::Seek(ms) => format!("/requests/status.json?command=seek&val={}", ms / 1000),
+            Cmd::Shuffle => "/requests/status.json?command=pl_random".to_string(),
+            Cmd::Volume(steps) => volume_path(steps),
+            Cmd::Repeat => {
+                // Two toggles make three states; send what moves it on by one, and remember where it is
+                // until the next read says so.
+                for command in self.repeat.press_commands() {
+                    let _ = http_get(&self.cfg, &format!("/requests/status.json?command={command}"));
+                }
+                self.repeat = match self.repeat {
+                    Repeat::Off => Repeat::All,
+                    Repeat::All => Repeat::One,
+                    Repeat::One => Repeat::Off,
+                };
+                return;
+            }
             Cmd::SwitchSource => return,
         };
         let _ = http_get(&self.cfg, &path);
@@ -292,6 +331,15 @@ impl Vlc {
         let resp = http_get(&self.cfg, "/requests/playlist.json").filter(|r| r.status == 200)?;
         let json: Value = serde_json::from_slice(&resp.body).ok()?;
         Some(playlist_items(&json))
+    }
+}
+
+/// Display names of the `n` playlist items after the one playing, in playlist order. Empty when the
+/// playing file isn't in the list (nothing is guessed) or it is the last one.
+pub fn next_names(items: &[PlaylistItem], playing: &std::path::Path, n: usize) -> Vec<String> {
+    match items.iter().position(|i| i.path == playing) {
+        Some(at) => items[at + 1..items.len().min(at + 1 + n)].iter().map(|i| i.name.clone()).collect(),
+        None => Vec::new(),
     }
 }
 
@@ -368,6 +416,9 @@ struct Status {
     key: String,
     /// Playlist id of the playing item (`currentplid`), -1 if VLC didn't say.
     plid: i64,
+    shuffle: bool,
+    repeat: Repeat,
+    volume: u8,
 }
 
 fn parse_status(v: &Value) -> Option<Status> {
@@ -389,6 +440,7 @@ fn parse_status(v: &Value) -> Option<Status> {
     let artist = text("artist");
     let album = text("album");
     let ms = |k: &str| (v.get(k).and_then(Value::as_f64).unwrap_or(0.0).max(0.0) * 1000.0) as u64;
+    let flag = |k: &str| v.get(k).and_then(Value::as_bool).unwrap_or(false);
     let item = v.get("currentplid").and_then(Value::as_i64).unwrap_or(0);
 
     Some(Status {
@@ -400,6 +452,9 @@ fn parse_status(v: &Value) -> Option<Status> {
         playing: state == "playing",
         position_ms: ms("time"),
         duration_ms: ms("length"),
+        shuffle: flag("random"),
+        repeat: Repeat::from_flags(flag("loop"), flag("repeat")),
+        volume: volume_percent(v.get("volume").and_then(Value::as_f64).unwrap_or(256.0)),
     })
 }
 
@@ -632,6 +687,17 @@ mod tests {
     }
 
     #[test]
+    fn names_the_next_tracks() {
+        let mk = |n: &str, p: &str| PlaylistItem { name: n.into(), duration_s: 1, path: PathBuf::from(p) };
+        let items: Vec<PlaylistItem> = (0..5).map(|i| mk(&format!("S{i}"), &format!("C:/M/{i}.mp3"))).collect();
+        let at = |p: &str| next_names(&items, std::path::Path::new(p), 3);
+        assert_eq!(at("C:/M/0.mp3"), ["S1", "S2", "S3"]);
+        assert_eq!(at("C:/M/3.mp3"), ["S4"]);
+        assert!(at("C:/M/4.mp3").is_empty(), "last track: nothing after it");
+        assert!(at("C:/M/other.mp3").is_empty(), "unknown file: nothing guessed");
+    }
+
+    #[test]
     fn finds_the_playing_file_in_the_playlist() {
         let (port, _) = serve("pw", false);
         let s = Vlc::new(cfg(port, "pw")).read().expect("state");
@@ -691,6 +757,60 @@ mod tests {
             "GET /requests/status.json?command=seek&val=95 HTTP/1.1",
         ];
         assert_eq!(lines, expect);
+    }
+
+    #[test]
+    fn shuffle_repeat_and_volume_commands() {
+        let (port, log) = serve("pw", false);
+        let mut vlc = Vlc::new(cfg(port, "pw"));
+        vlc.apply(Cmd::Shuffle);
+        vlc.apply(Cmd::Volume(2));
+        vlc.apply(Cmd::Volume(-1));
+        // Repeat starts "off" (nothing read yet): one press loops the playlist, the next repeats one
+        // track (VLC needs loop switched off again), the next switches repeat off.
+        vlc.apply(Cmd::Repeat);
+        vlc.apply(Cmd::Repeat);
+        vlc.apply(Cmd::Repeat);
+        let lines = log.lock().unwrap().clone();
+        let expect = [
+            "GET /requests/status.json?command=pl_random HTTP/1.1",
+            "GET /requests/status.json?command=volume&val=%2B26 HTTP/1.1",
+            "GET /requests/status.json?command=volume&val=-13 HTTP/1.1",
+            "GET /requests/status.json?command=pl_loop HTTP/1.1",
+            "GET /requests/status.json?command=pl_loop HTTP/1.1",
+            "GET /requests/status.json?command=pl_repeat HTTP/1.1",
+            "GET /requests/status.json?command=pl_repeat HTTP/1.1",
+        ];
+        assert_eq!(lines, expect);
+    }
+
+    #[test]
+    fn reads_shuffle_repeat_and_volume() {
+        let st = |extra: &str| {
+            let json = format!(
+                r#"{{"state":"playing","time":1,"length":9,"currentplid":3,{extra}
+                "information":{{"category":{{"meta":{{"title":"T"}}}}}}}}"#
+            );
+            parse_status(&serde_json::from_str::<Value>(&json).unwrap()).unwrap()
+        };
+        let plain = st("");
+        assert!(!plain.shuffle);
+        assert_eq!((plain.repeat, plain.volume), (Repeat::Off, 100), "no flags: off, and VLC's default volume");
+        let looping = st(r#""random":true,"loop":true,"repeat":false,"volume":128,"#);
+        assert!(looping.shuffle);
+        assert_eq!((looping.repeat, looping.volume), (Repeat::All, 50));
+        // VLC repeats one track even when loop is also on
+        assert_eq!(st(r#""loop":true,"repeat":true,"#).repeat, Repeat::One);
+        assert_eq!(st(r#""volume":512,"#).volume, 200);
+        assert_eq!(st(r#""volume":-5,"#).volume, 0);
+    }
+
+    #[test]
+    fn repeat_presses_walk_off_all_one_off() {
+        // From each state, one press is what VLC needs to reach the next one.
+        assert_eq!(Repeat::Off.press_commands(), ["pl_loop"]);
+        assert_eq!(Repeat::All.press_commands(), ["pl_loop", "pl_repeat"]);
+        assert_eq!(Repeat::One.press_commands(), ["pl_repeat"]);
     }
 
     #[test]

@@ -18,22 +18,24 @@ const MAX_OFFSET_MS: i64 = 30_000;
 pub enum Theme {
     #[default]
     Default,
-    Light,
+    Mint,
     Glossy,
     Vibrant,
     Rose,
     Midnight,
+    Ocean,
     Ember,
 }
 
 impl Theme {
-    pub const ALL: [Theme; 7] = [
+    pub const ALL: [Theme; 8] = [
         Theme::Default,
-        Theme::Light,
+        Theme::Mint,
         Theme::Glossy,
         Theme::Vibrant,
         Theme::Rose,
         Theme::Midnight,
+        Theme::Ocean,
         Theme::Ember,
     ];
 
@@ -47,11 +49,12 @@ impl Theme {
     pub fn key(self) -> &'static str {
         match self {
             Theme::Default => "default",
-            Theme::Light => "light",
+            Theme::Mint => "mint",
             Theme::Glossy => "glossy",
             Theme::Vibrant => "vibrant",
             Theme::Rose => "rose",
             Theme::Midnight => "midnight",
+            Theme::Ocean => "ocean",
             Theme::Ember => "ember",
         }
     }
@@ -59,17 +62,22 @@ impl Theme {
     pub fn label(self) -> &'static str {
         match self {
             Theme::Default => "Default",
-            Theme::Light => "Light",
+            Theme::Mint => "Mint",
             Theme::Glossy => "Glossy",
             Theme::Vibrant => "Vibrant (follows the cover)",
             Theme::Rose => "Rose",
             Theme::Midnight => "Midnight",
+            Theme::Ocean => "Deep Ocean",
             Theme::Ember => "Ember",
         }
     }
 
     pub fn parse(text: &str) -> Option<Theme> {
         let t = text.trim().to_ascii_lowercase();
+        // "light" was renamed to "mint": an old config keeps working.
+        if t == "light" {
+            return Some(Theme::Mint);
+        }
         Theme::ALL.into_iter().find(|th| th.key() == t)
     }
 }
@@ -519,7 +527,10 @@ mod tests {
         for th in Theme::ALL {
             assert_eq!(Theme::parse(th.key()), Some(th));
         }
-        assert_eq!(Theme::parse(" Light "), Some(Theme::Light));
+        assert_eq!(Theme::parse(" Mint "), Some(Theme::Mint));
+        assert_eq!(Theme::parse("light"), Some(Theme::Mint), "the old name of Mint still loads");
+        assert_eq!(Theme::parse("ocean"), Some(Theme::Ocean));
+        assert_eq!(Theme::Ocean.label(), "Deep Ocean");
         assert_eq!(Theme::parse("neon"), None);
         let c = Config::from_json(&json!({"theme": "neon"}));
         assert_eq!(c.theme, Theme::Default, "an unknown name keeps the default");

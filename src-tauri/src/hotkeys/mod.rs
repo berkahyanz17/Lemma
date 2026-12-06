@@ -32,10 +32,12 @@ pub enum Action {
     Next,
     Quit,
     Theme,
+    Shuffle,
+    Repeat,
 }
 
 impl Action {
-    pub const ALL: [Action; 16] = [
+    pub const ALL: [Action; 18] = [
         Action::ShowHide,
         Action::Pin,
         Action::Lyrics,
@@ -52,6 +54,8 @@ impl Action {
         Action::Next,
         Action::Quit,
         Action::Theme,
+        Action::Shuffle,
+        Action::Repeat,
     ];
 
     /// Name in `config.json` (`"hotkeys": { "showHide": "Ctrl+Alt+L" }`).
@@ -73,6 +77,8 @@ impl Action {
             Action::Next => "next",
             Action::Quit => "quit",
             Action::Theme => "theme",
+            Action::Shuffle => "shuffle",
+            Action::Repeat => "repeat",
         }
     }
 
@@ -94,6 +100,8 @@ impl Action {
             Action::Next => "Ctrl+Alt+L",
             Action::Quit => "Ctrl+Alt+Q",
             Action::Theme => "Ctrl+Alt+T",
+            Action::Shuffle => "Ctrl+Alt+F",
+            Action::Repeat => "Ctrl+Alt+O",
         }
     }
 }

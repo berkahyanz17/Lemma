@@ -40,7 +40,7 @@ impl Reader {
                 self.since = Instant::now();
                 return;
             }
-            Cmd::SwitchSource => return,
+            Cmd::SwitchSource | Cmd::Shuffle | Cmd::Repeat | Cmd::Volume(_) => return,
             Cmd::Next | Cmd::Prev => {
                 self.base_ms = 0;
                 self.since = Instant::now();

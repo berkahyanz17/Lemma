@@ -14,7 +14,16 @@ export interface MediaState {
   trackKey: string;
   /** How many players can be shown (system media session, VLC). 2 means the user can switch. */
   sources: number;
+  /** VLC only (other players leave these at off / 0): shuffle, repeat state, and VLC's own volume in percent. */
+  shuffle: boolean;
+  repeat: RepeatMode;
+  volume: number;
+  /** VLC only: names of the next few playlist tracks. */
+  upNext: string[];
 }
+
+/** Off, repeat the playlist, repeat the current track. */
+export type RepeatMode = "off" | "all" | "one";
 
 /** One timed lyric line. `t` is ms from the start of the track. */
 export interface LyricLine {
@@ -45,7 +54,7 @@ export interface Settings {
   theme: ThemeName;
 }
 
-export const THEMES = ["default", "light", "glossy", "vibrant", "rose", "midnight", "ember"] as const;
+export const THEMES = ["default", "mint", "glossy", "vibrant", "rose", "midnight", "ocean", "ember"] as const;
 export type ThemeName = (typeof THEMES)[number];
 
 /** Cover art fetched from the web for a track whose player gave none. */
@@ -67,6 +76,10 @@ export const EMPTY_STATE: MediaState = {
   art: null,
   trackKey: "",
   sources: 0,
+  shuffle: false,
+  repeat: "off",
+  volume: 0,
+  upNext: [],
 };
 
 /** How VLC's web interface answered last (see `useVlcLink`). */

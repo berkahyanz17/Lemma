@@ -64,7 +64,8 @@ impl Reader {
             Cmd::Seek(ms) => session
                 .TryChangePlaybackPositionAsync(ms as i64 * 10_000)
                 .and_then(|op| op.get()),
-            Cmd::SwitchSource => return,
+            // Shuffle, repeat and the player's own volume are VLC-only.
+            Cmd::SwitchSource | Cmd::Shuffle | Cmd::Repeat | Cmd::Volume(_) => return,
         };
     }
 

@@ -1,26 +1,27 @@
 /* Themes: each block overrides the tokens in base.css. The default theme is base.css itself.
    `data-theme` is set on <html> by useTheme; names match Theme::key() in shell/settings.rs. */
 
-/* Light: bright pill, dark text. The accent is darkened so it reads on white. */
-[data-theme="light"] {
+/* Mint: a soft mint-green pill with dark green text (a gentle light theme). The accent is darkened
+   so it reads on the pale background. */
+[data-theme="mint"] {
   color-scheme: light;
-  --fg: 22 22 28;
-  --ink: #16161a;
-  --on-ink: #fff;
-  --pill-bg: #f4f4f6;
-  --pill-shadow: rgba(0, 0, 0, 0.22);
-  --art-from: #dcdce2;
-  --art-to: #c4c4cc;
-  --accent: #4a4a55;
-  --accent-keep: 62%;
+  --fg: 16 52 38;
+  --ink: #10382a;
+  --on-ink: #e8fff3;
+  --pill-bg: #d6f1e3;
+  --pill-shadow: rgba(10, 60, 40, 0.3);
+  --art-from: #b4e0c8;
+  --art-to: #96cfb0;
+  --accent: #2a9d6f;
+  --accent-keep: 72%;
 }
-[data-theme="light"] .pill { box-shadow: inset 0 0 0 1px rgb(var(--fg) / 0.1), 0 8px 24px var(--pill-shadow); }
-[data-theme="light"] .quit.armed { color: #c62828; background: rgba(198, 40, 40, 0.12); }
-[data-theme="light"] .notice-icon { background: rgba(198, 40, 40, 0.12); color: #c62828; }
-[data-theme="light"] .status.good { color: #1f7a35; }
-[data-theme="light"] .status.bad { color: #c62828; }
-[data-theme="light"] .app.switch.warn { color: #c62828; background: rgba(198, 40, 40, 0.1); }
-[data-theme="light"] .app.switch.warn:hover { color: #fff; background: rgba(198, 40, 40, 0.8); }
+[data-theme="mint"] .pill { box-shadow: inset 0 0 0 1px rgb(var(--fg) / 0.12), 0 8px 24px var(--pill-shadow); }
+[data-theme="mint"] .quit.armed { color: #c62828; background: rgba(198, 40, 40, 0.12); }
+[data-theme="mint"] .notice-icon { background: rgba(198, 40, 40, 0.12); color: #c62828; }
+[data-theme="mint"] .status.good { color: #1f7a35; }
+[data-theme="mint"] .status.bad { color: #c62828; }
+[data-theme="mint"] .app.switch.warn { color: #c62828; background: rgba(198, 40, 40, 0.1); }
+[data-theme="mint"] .app.switch.warn:hover { color: #fff; background: rgba(198, 40, 40, 0.8); }
 
 /* Glossy: dark glass with a bright rim and a soft highlight over the top half. */
 [data-theme="glossy"] {
@@ -43,16 +44,18 @@
   z-index: 5;
 }
 
-/* Vibrant: the pill takes the colour of the cover (--accent is set from the cover art). */
+/* Vibrant: the pill is the cover's own colour, darkened (--accent-base, from the cover; see lib/accent.ts).
+   Without a cover colour it is a deep plum. */
 [data-theme="vibrant"] {
-  --accent: #ff6fa5; /* used when the cover has no clear colour */
+  --accent: #ff6fa5;
+  --accent-base: #3a1730;
 }
-/* On .stage, not :root: that is the element that carries the cover's accent, and a token built from
-   var(--accent) only sees the value that exists where it is declared. */
+/* On .stage, not :root: that is the element that carries the cover's colours, and a token built from
+   var(--accent-base) only sees the value that exists where it is declared. */
 [data-theme="vibrant"] .stage {
-  --pill-bg: color-mix(in srgb, var(--accent) 26%, #07070a);
-  --art-from: color-mix(in srgb, var(--accent) 30%, #1a1a1f);
-  --art-to: color-mix(in srgb, var(--accent) 12%, #0c0c10);
+  --pill-bg: linear-gradient(160deg, var(--accent-base), color-mix(in srgb, var(--accent-base) 55%, #000));
+  --art-from: color-mix(in srgb, var(--accent-base) 70%, #fff);
+  --art-to: color-mix(in srgb, var(--accent-base) 80%, #000);
 }
 [data-theme="vibrant"] .pill { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12), 0 8px 24px var(--pill-shadow); }
 
@@ -73,6 +76,17 @@
   --art-from: #1b2547;
   --art-to: #0d1430;
   --accent: #7aa2ff;
+}
+
+/* Deep Ocean: very dark sea teal, a little lighter toward the top, with an aqua accent. */
+[data-theme="ocean"] {
+  --fg: 205 242 247;
+  --ink: #e6fbff;
+  --on-ink: #03222b;
+  --pill-bg: linear-gradient(180deg, #08343f 0%, #031b23 100%);
+  --art-from: #0e4a58;
+  --art-to: #062a35;
+  --accent: #3ddbe6;
 }
 
 /* Ember: warm dark brown with an orange accent. */

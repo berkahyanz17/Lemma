@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { loadAccent } from "../lib/accent";
+import { loadAccent, type CoverColours } from "../lib/accent";
 
-/** Accent colour for the current cover, or null (use the default) while loading or when it has no colour. */
-export function useAccent(art: string | null): string | null {
-  const [accent, setAccent] = useState<{ art: string; colour: string | null } | null>(null);
+/** Colours of the current cover, or null (use the theme's own) while loading or when it has no colour. */
+export function useAccent(art: string | null): CoverColours | null {
+  const [accent, setAccent] = useState<{ art: string; colour: CoverColours | null } | null>(null);
 
   useEffect(() => {
     if (!art) return;

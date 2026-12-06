@@ -3,6 +3,39 @@ use std::sync::atomic::AtomicU64;
 
 use serde::Serialize;
 
+/// VLC's repeat state, as one three-way switch: off, loop the playlist, repeat the current track.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Repeat {
+    #[default]
+    Off,
+    All,
+    One,
+}
+
+impl Repeat {
+    /// VLC's two toggles (`pl_loop` loops the playlist, `pl_repeat` repeats one track), in the order
+    /// to send them so that one press moves to the next state: off, all, one, off...
+    /// VLC's own `random`/`loop`/`repeat` flags are what `from_flags` reads back.
+    pub fn press_commands(self) -> &'static [&'static str] {
+        match self {
+            Repeat::Off => &["pl_loop"],
+            Repeat::All => &["pl_loop", "pl_repeat"],
+            Repeat::One => &["pl_repeat"],
+        }
+    }
+
+    pub fn from_flags(looping: bool, repeating: bool) -> Self {
+        if repeating {
+            Repeat::One
+        } else if looping {
+            Repeat::All
+        } else {
+            Repeat::Off
+        }
+    }
+}
+
 /// Snapshot of whatever Windows considers the current media session.
 /// Serialised to the frontend as camelCase JSON.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -24,6 +57,13 @@ pub struct MediaState {
     pub track_key: String,
     /// How many players are available to show (system media session, VLC): 2 means the UI offers a switch.
     pub sources: u8,
+    /// VLC only (the other players leave these at their defaults): shuffle on, repeat state, and the
+    /// player's own volume in percent (100 = VLC's normal full volume, up to 200).
+    pub shuffle: bool,
+    pub repeat: Repeat,
+    pub volume: u8,
+    /// VLC only: display names of the next few playlist tracks ("Up next"), empty when unknown.
+    pub up_next: Vec<String>,
     /// Local file being played (VLC only). Lyrics are saved beside it. Not sent to the UI.
     #[serde(skip)]
     pub file: Option<PathBuf>,
@@ -60,11 +100,19 @@ impl MediaState {
             art,
             track_key,
             sources,
+            shuffle,
+            repeat,
+            volume,
+            up_next,
             file,
         } = self;
         *active == other.active
             && *track_key == other.track_key
             && *sources == other.sources
+            && *shuffle == other.shuffle
+            && *repeat == other.repeat
+            && *volume == other.volume
+            && *up_next == other.up_next
             && *file == other.file
             && *title == other.title
             && *artist == other.artist
@@ -83,6 +131,10 @@ pub enum Cmd {
     Next,
     Prev,
     Seek(u64),
+    /// VLC only: toggle shuffle; step repeat (off, all, one); change VLC's volume by this many steps.
+    Shuffle,
+    Repeat,
+    Volume(i32),
     /// Show the other player (handled by the media thread, not by the players).
     SwitchSource,
 }

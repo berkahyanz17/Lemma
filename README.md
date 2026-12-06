@@ -31,7 +31,11 @@ Two small buttons sit beside the playback controls in the expanded view:
 
 Both are remembered between runs (WebView `localStorage`).
 Mouse wheel in the expanded view: over the **progress bar** it seeks (5 s per notch, up = forward);
-anywhere else on the island it changes the **system volume** (the same as your keyboard's volume keys, so Windows shows its usual volume popup).
+anywhere else on the island it changes the volume: **VLC's own volume** while VLC is the player (5% per notch, and a short "VLC volume 60%" shows), otherwise the **system volume** (the same as your keyboard's volume keys, so Windows shows its usual volume popup).
+
+With VLC as the player, a line **Up next: <title>** shows between the two times in the expanded and lyrics views (click it to skip ahead), and hovering **Next** lists the next three tracks. It is read from VLC's playlist once per track, and hidden while shuffle is on (the order is then unknown) or when the playing file isn't in the playlist.
+
+While VLC is the player, the expanded view also has a **shuffle** and a **repeat** button beside Previous and Next (lit when on). Repeat cycles off, repeat the playlist, repeat this song. They need VLC's web interface (see VLC setup); other players don't show them.
 
 A small **×** at the top right quits Lemma: the first click turns it into "Quit?", a second click within 3 s quits.
 
@@ -43,8 +47,8 @@ Tray icon (groups are one level deep, and each row shows its hotkey at the right
 
 - **Show / hide Lemma**
 - **Appearance**: Position, Monitor, Clock in the small island, Click-through, Live equalizer
-- **Theme**: Default, Light, Glossy, Vibrant, Rose, Midnight, Ember (check mark on the one in use), Next theme
-- **Control**: Play / pause, Previous, Next, Pin / unpin, Show / hide lyrics
+- **Theme**: Default, Mint, Glossy, Vibrant (follows the cover), Rose, Midnight, Deep Ocean, Ember (check mark on the one in use), Next theme
+- **Control**: Play / pause, Previous, Next, Pin / unpin, Show / hide lyrics, Shuffle (VLC), Repeat (VLC)
 - **Lyrics timing**: earlier, later, reset
 - **Lyrics and covers**: Fetch lyrics, Fetch cover art, Retry for this track, download lyrics / covers for the whole VLC playlist
 - **Music library**: Save playing Spotify / YouTube Music songs, Library folder..., VLC setup...
@@ -344,6 +348,8 @@ Global, so they work whichever app has focus. All use Ctrl+Alt:
 | Ctrl+Alt+S | Save playing Spotify / YouTube Music songs on / off (asks for a library folder if none) |
 | Ctrl+Alt+R | Retry lyrics and cover for this track (VLC and Spotify / YouTube Music) |
 | Ctrl+Alt+T | Next theme |
+| Ctrl+Alt+F | Shuffle on / off (VLC) |
+| Ctrl+Alt+O | Repeat: off, playlist, this song (VLC) |
 | Ctrl+Alt+Q | Quit Lemma: press twice. The first press shows "Quit Lemma?" on the island, a second press within 3 s quits |
 
 Play / pause, previous and next control the player the island is showing (Windows media session or VLC), the same as
@@ -358,7 +364,7 @@ object to `%APPDATA%\lemma\config.json` and restart Lemma:
 ```
 
 Names: `showHide`, `pin`, `lyrics`, `clickThrough`, `earlier`, `later`, `resetTiming`, `monitor`, `position`,
-`saveSongs`, `retry`, `playPause`, `prev`, `next`, `quit`, `theme`. An empty string turns that hotkey off. Combos need Ctrl, Alt or Win (so they never steal normal
+`saveSongs`, `retry`, `playPause`, `prev`, `next`, `quit`, `theme`, `shuffle`, `repeat`. An empty string turns that hotkey off. Combos need Ctrl, Alt or Win (so they never steal normal
 typing) plus a letter, digit, F1-F24, arrow/Home/End/Page keys, Space, or one of `[ ] ; ' , . / \ - = \``. A combo
 that another app already owns, or a typo, is skipped and written to `%APPDATA%\lemma\hotkeys.log`. On some
 European layouts Ctrl+Alt is AltGr, which can clash with typing characters; change the combo there.

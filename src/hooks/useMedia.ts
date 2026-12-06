@@ -19,14 +19,20 @@ const DEMO_STATE: MediaState = {
   title: "Demo Track",
   artist: "Lemma",
   album: "Preview",
-  app: "demo",
+  app: "VLC",
   playing: true,
   positionMs: 38_000,
   durationMs: 214_000,
   art: DEMO_ART,
   trackKey: "demo",
   sources: 2,
+  shuffle: false,
+  repeat: "off",
+  volume: 100,
+  upNext: ["Second Song", "Third Song", "A Fourth Song With A Rather Long Name"],
 };
+
+const NEXT_REPEAT = { off: "all", all: "one", one: "off" } as const;
 
 const swapDemoTrack = (s: MediaState): Partial<MediaState> =>
   s.trackKey === "demo"
@@ -41,6 +47,10 @@ export interface MediaApi {
   next: () => void;
   prev: () => void;
   seek: (positionMs: number) => void;
+  /** VLC only: toggle shuffle, step repeat (off, all, one), change VLC's own volume by wheel steps. */
+  shuffle: () => void;
+  repeat: () => void;
+  volume: (steps: number) => void;
   /** Show the other player (only offered when `state.sources > 1`). */
   switchSource: () => void;
 }
@@ -85,6 +95,12 @@ export function useMedia(): MediaApi {
       prev: () => (inTauri ? void call("media_prev") : demo(swapDemoTrack)),
       switchSource: () =>
         inTauri ? void call("media_switch_source") : demo((s) => ({ app: s.app === "VLC" ? "Spotify" : "VLC" })),
+      shuffle: () => (inTauri ? void call("media_shuffle") : demo((s) => ({ shuffle: !s.shuffle }))),
+      repeat: () => (inTauri ? void call("media_repeat") : demo((s) => ({ repeat: NEXT_REPEAT[s.repeat] }))),
+      volume: (steps) =>
+        inTauri
+          ? void call("media_volume", { steps })
+          : demo((s) => ({ volume: Math.max(0, Math.min(200, s.volume + steps * 5)) })),
       seek: (positionMs) =>
         inTauri ? void call("media_seek", { positionMs }) : demo(() => ({ positionMs })),
     };

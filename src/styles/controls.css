@@ -31,6 +31,24 @@
   color: rgb(var(--fg) / 0.5);
 }
 
+/* "Up next: ..." sits in the free space between the two times, and skips ahead when clicked. */
+.times .up-next {
+  flex: 1;
+  min-width: 0;
+  margin: 0 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: rgb(var(--fg) / 0.5);
+  font: inherit;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.times .up-next:hover { color: var(--ink); }
+
 .controls {
   position: relative;
   display: flex;
@@ -75,6 +93,31 @@
 .controls .side.on { color: var(--accent-use); }
 .controls .side:hover { color: var(--ink); }
 .controls .side.on:hover { color: var(--accent-use); }
+.controls .mode {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  color: rgb(var(--fg) / 0.4);
+}
+.controls .mode.on { color: var(--accent-use); }
+.controls .mode:hover { color: var(--ink); }
+.controls .mode.on:hover { color: var(--accent-use); }
 .controls .main {
   width: 46px;
+}
+
+/* The volume shown for a moment after the wheel is turned over VLC. */
+.vol-hint {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: rgb(var(--fg) / 0.16);
+  color: var(--ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
 }

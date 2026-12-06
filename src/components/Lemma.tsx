@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import { motion } from "motion/react";
 import { call, on } from "../lib/bridge";
 import { hitRect, NO_HIT, SIZE, TOP, type Mode } from "../lib/layout";
-import { appLabel, Art, Controls, type Toggles, Equalizer, LyricsBlock, PauseGlyph, PlainLyrics, Progress, QuitButton } from "./parts";
+import { appLabel, Art, Controls, upNextOf, type Toggles, Equalizer, LyricsBlock, PauseGlyph, PlainLyrics, Progress, QuitButton } from "./parts";
 import { usePersisted } from "../hooks/usePersisted";
 import { useClock } from "../hooks/useClock";
 import { useAccent } from "../hooks/useAccent";
@@ -61,6 +61,9 @@ export default function Lemma() {
   const vlcLink = useVlcLink();
   const leaveTimer = useRef<number | undefined>(undefined);
   const wheelAcc = useRef(0);
+  // After a wheel turn on VLC, the new volume is shown for a moment ("VLC volume 60%").
+  const volumeWheelAt = useRef(0);
+  const [volumeHint, setVolumeHint] = useState<number | null>(null);
 
   const setOver = useCallback((over: boolean) => {
     window.clearTimeout(leaveTimer.current);
@@ -224,7 +227,13 @@ export default function Lemma() {
     const notches = Math.trunc(wheelAcc.current / WHEEL_NOTCH);
     if (notches === 0) return;
     wheelAcc.current -= notches * WHEEL_NOTCH;
-    void call("volume_step", { steps: -notches }); // wheel up = volume up
+    // Wheel up = volume up. VLC's own volume while VLC is the player, the Windows volume otherwise.
+    if (isVlc) {
+      volumeWheelAt.current = performance.now();
+      media.volume(-notches);
+    } else {
+      void call("volume_step", { steps: -notches });
+    }
   };
 
   // Ask the native side for live audio levels only while they can be seen.
@@ -243,6 +252,14 @@ export default function Lemma() {
   };
   const status = state.playing ? <Equalizer playing /> : <PauseGlyph />;
   const controls = { toggle, next, prev, seek };
+  // The player's own volume exists for VLC only.
+  const isVlc = state.app === "VLC";
+  useEffect(() => {
+    if (!isVlc || performance.now() - volumeWheelAt.current > 1500) return;
+    setVolumeHint(state.volume);
+    const t = window.setTimeout(() => setVolumeHint(null), 1200);
+    return () => window.clearTimeout(t);
+  }, [state.volume, isVlc]);
   const toggles = {
     pinned,
     onPin: () => setPinned(!pinned),
@@ -254,7 +271,7 @@ export default function Lemma() {
   return (
     <div
       className="stage"
-      style={{ paddingTop: TOP, ...(accent ? ({ "--accent": accent } as CSSProperties) : null) }} onContextMenu={(e) => e.preventDefault()}
+      style={{ paddingTop: TOP, ...(accent ? ({ "--accent": accent.accent, "--accent-base": accent.base } as CSSProperties) : null) }} onContextMenu={(e) => e.preventDefault()}
     >
       <motion.div
         className="pill"
@@ -271,6 +288,11 @@ export default function Lemma() {
         onPointerLeave={() => setOver(false)}
         onWheel={onWheel}
       >
+        {volumeHint !== null && (
+          <div className="vol-hint" role="status">
+            VLC volume {volumeHint}%
+          </div>
+        )}
         <Layer show={mode === "compact"} w={SIZE.compact.w} h={SIZE.compact.h}>
           <div className="row compact">
             <Art src={art} size={24} radius={8} />
@@ -366,6 +388,11 @@ interface ExpandedProps {
 
 function Expanded({ media, controls, running, art, toggles, vlcLink, onSetup, lyrics }: ExpandedProps) {
   const { state, receivedAt } = media;
+  // Shuffle and repeat exist for VLC only.
+  const vlcModes =
+    state.app === "VLC"
+      ? { shuffle: state.shuffle, repeat: state.repeat, onShuffle: media.shuffle, onRepeat: media.repeat }
+      : undefined;
   return (
     <div className="exp">
       <div className="exp-top">
@@ -399,13 +426,15 @@ function Expanded({ media, controls, running, art, toggles, vlcLink, onSetup, ly
         </div>
       </div>
       {lyrics}
-      <Progress state={state} receivedAt={receivedAt} running={running} onSeek={controls.seek} />
+      <Progress state={state} receivedAt={receivedAt} running={running} onSeek={controls.seek} onNext={controls.next} />
       <Controls
         playing={state.playing}
         onPrev={controls.prev}
         onToggle={controls.toggle}
         onNext={controls.next}
         toggles={toggles}
+        vlc={vlcModes}
+        upNext={upNextOf(state)}
       />
     </div>
   );

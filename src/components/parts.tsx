@@ -3,7 +3,7 @@ import { motion } from "motion/react";
 import { call } from "../lib/bridge";
 import { useHotkeys, withKey } from "../hooks/useHotkeys";
 import { subscribeBands } from "../lib/viz";
-import type { MediaState } from "../lib/types";
+import type { MediaState, RepeatMode } from "../lib/types";
 
 /** Wheel notch size for seeking, and the shortest time between two seeks (trackpads fire a lot). */
 const WHEEL_SEEK_MS = 5000;
@@ -141,9 +141,11 @@ interface ProgressProps {
   /** Only animate while visible. */
   running: boolean;
   onSeek: (positionMs: number) => void;
+  /** Skip ahead; with it, an "Up next: ..." line shows between the times (VLC only). */
+  onNext?: () => void;
 }
 
-export function Progress({ state, receivedAt, running, onSeek }: ProgressProps) {
+export function Progress({ state, receivedAt, running, onSeek, onNext }: ProgressProps) {
   const fill = useRef<HTMLDivElement>(null);
   const label = useRef<HTMLSpanElement>(null);
 
@@ -195,6 +197,11 @@ export function Progress({ state, receivedAt, running, onSeek }: ProgressProps) 
       </div>
       <div className="times">
         <span ref={label}>0:00</span>
+        {onNext && upNextOf(state).length > 0 && (
+          <button type="button" className="up-next" onClick={onNext} title={upNextTitle(upNextOf(state))}>
+            Up next: {upNextOf(state)[0]}
+          </button>
+        )}
         <span>{seekable ? fmt(state.durationMs) : "live"}</span>
       </div>
     </div>
@@ -209,15 +216,38 @@ export interface Toggles {
   onLyrics: () => void;
 }
 
+/** VLC's shuffle and repeat, shown beside the transport buttons only when VLC is the source. */
+export interface VlcModes {
+  shuffle: boolean;
+  repeat: RepeatMode;
+  onShuffle: () => void;
+  onRepeat: () => void;
+}
+
+const REPEAT_TITLE = { off: "Repeat: off", all: "Repeat: playlist", one: "Repeat: this song" } as const;
+
+/** The next tracks to show: VLC only, and not while shuffle is on (then the playlist order says nothing). */
+export function upNextOf(state: MediaState): string[] {
+  return state.app === "VLC" && !state.shuffle ? state.upNext : [];
+}
+
+/** Hover text listing the next tracks, one per line. */
+function upNextTitle(names: string[]): string {
+  return ["Up next (click to skip ahead):", ...names.map((n, i) => `${i + 1}. ${n}`)].join("\n");
+}
+
 interface ControlsProps {
+  /** Names of the next tracks; the Next button lists them on hover. */
+  upNext?: string[];
   toggles?: Toggles;
+  vlc?: VlcModes;
   playing: boolean;
   onPrev: () => void;
   onToggle: () => void;
   onNext: () => void;
 }
 
-export function Controls({ playing, onPrev, onToggle, onNext, toggles }: ControlsProps) {
+export function Controls({ playing, onPrev, onToggle, onNext, toggles, vlc, upNext }: ControlsProps) {
   const keys = useHotkeys();
   return (
     <div className="controls">
@@ -232,6 +262,20 @@ export function Controls({ playing, onPrev, onToggle, onNext, toggles }: Control
         >
           <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden>
             <path d="M14.5 3.5 20.5 9.5l-1.6 1.1-2.2-.4-3.4 3.4.5 3.6-1.3 1.3-3.2-3.2-4.6 4.6-1-1 4.6-4.6-3.2-3.2 1.3-1.3 3.6.5 3.4-3.4-.4-2.2Z" />
+          </svg>
+        </button>
+      )}
+      {vlc && (
+        <button
+          type="button"
+          className={vlc.shuffle ? "mode on" : "mode"}
+          onClick={vlc.onShuffle}
+          aria-label={vlc.shuffle ? "Shuffle: on" : "Shuffle: off"}
+          aria-pressed={vlc.shuffle}
+          title={withKey(vlc.shuffle ? "Shuffle: on" : "Shuffle: off", keys.shuffle)}
+        >
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M3 7h3.5c5 0 5 10 10 10H20M3 17h3.5c1.6 0 2.7-.7 3.6-1.7M13.9 8.7c.8-.9 1.8-1.7 2.6-1.7H20M17.5 4 20.5 7l-3 3M17.5 14l3 3-3 3" />
           </svg>
         </button>
       )}
@@ -258,11 +302,25 @@ export function Controls({ playing, onPrev, onToggle, onNext, toggles }: Control
           </svg>
         )}
       </button>
-      <button type="button" onClick={onNext} aria-label="Next" title={withKey("Next", keys.next)}>
+      <button type="button" onClick={onNext} aria-label="Next" title={upNext && upNext.length > 0 ? `${withKey("Next", keys.next)}\n${upNext.map((n, i) => `${i + 1}. ${n}`).join("\n")}` : withKey("Next", keys.next)}>
         <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden>
           <path d="M16 5h2v14h-2zM4 5.5v13a.6.6 0 0 0 .95.48L13.6 13a1 1 0 0 0 0-1.64L4.95 5.02A.6.6 0 0 0 4 5.5Z" />
         </svg>
       </button>
+      {vlc && (
+        <button
+          type="button"
+          className={vlc.repeat !== "off" ? "mode on" : "mode"}
+          onClick={vlc.onRepeat}
+          aria-label={REPEAT_TITLE[vlc.repeat]}
+          title={withKey(REPEAT_TITLE[vlc.repeat], keys.repeat)}
+        >
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M17 3l3 3-3 3M4 11V9.5A3.5 3.5 0 0 1 7.5 6H20M7 21l-3-3 3-3M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H4" />
+            {vlc.repeat === "one" && <path d="M12 9.5v5M10.8 10.5l1.2-1" strokeWidth="1.8" />}
+          </svg>
+        </button>
+      )}
       {toggles && toggles.lyricsOn !== null && (
         <button
           type="button"

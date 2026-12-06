@@ -478,6 +478,9 @@ pub fn run_action(app: &AppHandle, action: Action) {
         Action::PlayPause => app.state::<crate::media::MediaHandle>().send(Cmd::Toggle),
         Action::Prev => app.state::<crate::media::MediaHandle>().send(Cmd::Prev),
         Action::Next => app.state::<crate::media::MediaHandle>().send(Cmd::Next),
+        // VLC only; the other players ignore these two.
+        Action::Shuffle => app.state::<crate::media::MediaHandle>().send(Cmd::Shuffle),
+        Action::Repeat => app.state::<crate::media::MediaHandle>().send(Cmd::Repeat),
         Action::Theme => {
             let c = apply(app, |c| c.theme = c.theme.next());
             mark_theme(&tray, c.theme);
@@ -532,6 +535,8 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let next = plain("next", "Next".into(), Some(Action::Next))?;
     let pin = plain("pin", "Pin / unpin the island".into(), Some(Action::Pin))?;
     let lyrics_toggle = plain("lyrics-toggle", "Show / hide lyrics".into(), Some(Action::Lyrics))?;
+    let shuffle = plain("shuffle", "Shuffle (VLC)".into(), Some(Action::Shuffle))?;
+    let repeat = plain("repeat", "Repeat: off / all / one (VLC)".into(), Some(Action::Repeat))?;
     // Lyrics timing
     let earlier = plain("earlier", "Show lyrics earlier (-250 ms)".into(), Some(Action::Earlier))?;
     let later = plain("later", "Show lyrics later (+250 ms)".into(), Some(Action::Later))?;
@@ -598,7 +603,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let mut theme_rows: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = theme_items.iter().map(|(_, i)| i as _).collect();
     theme_rows.push(&theme_next);
     let theme = Submenu::with_items(app, "Theme", true, &theme_rows)?;
-    let control = Submenu::with_items(app, "Control", true, &[&play_pause, &prev, &next, &pin, &lyrics_toggle])?;
+    let control = Submenu::with_items(app, "Control", true, &[&play_pause, &prev, &next, &pin, &lyrics_toggle, &shuffle, &repeat])?;
     let timing = Submenu::with_items(app, "Lyrics timing", true, &[&earlier, &later, &reset])?;
     let lyrics_covers = Submenu::with_items(
         app,
@@ -674,6 +679,8 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 "next" => run_action(app, Action::Next),
                 "pin" => run_action(app, Action::Pin),
                 "lyrics-toggle" => run_action(app, Action::Lyrics),
+                "shuffle" => run_action(app, Action::Shuffle),
+                "repeat" => run_action(app, Action::Repeat),
                 "batch-lyrics" => {
                     crate::library::batchrun::toggle(app, Job::Lyrics, fetch_lyrics.clone(), fetch_covers.clone());
                 }

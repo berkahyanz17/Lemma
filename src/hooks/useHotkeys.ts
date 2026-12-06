@@ -12,6 +12,8 @@ const DEMO: Hotkeys = {
   prev: "Ctrl+Alt+J",
   next: "Ctrl+Alt+L",
   quit: "Ctrl+Alt+Q",
+  shuffle: "Ctrl+Alt+F",
+  repeat: "Ctrl+Alt+O",
 };
 
 let cache: Hotkeys | null = null;
