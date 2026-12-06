@@ -14,6 +14,9 @@ const DEMO: Hotkeys = {
   quit: "Ctrl+Alt+Q",
   shuffle: "Ctrl+Alt+F",
   repeat: "Ctrl+Alt+O",
+  fullLyrics: "Ctrl+Alt+V",
+  volumeUp: "Ctrl+Alt+=",
+  volumeDown: "Ctrl+Alt+-",
 };
 
 let cache: Hotkeys | null = null;

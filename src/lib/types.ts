@@ -52,6 +52,8 @@ export interface Settings {
   clickThrough: boolean;
   /** Look of the island, see styles/themes.css. */
   theme: ThemeName;
+  /** The wheel has been used over the island, so the volume hint stays away. */
+  volumeHintSeen: boolean;
 }
 
 export const THEMES = ["default", "mint", "glossy", "vibrant", "rose", "midnight", "ocean", "ember"] as const;

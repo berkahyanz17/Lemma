@@ -41,6 +41,11 @@ pub struct MediaHandle {
 }
 
 impl MediaHandle {
+    /// The source and volume (percent) of the last published state, for hotkey feedback.
+    pub fn app_and_volume(&self) -> (String, u8) {
+        self.state.lock().map(|s| (s.app.clone(), s.volume)).unwrap_or_default()
+    }
+
     pub fn send(&self, cmd: Cmd) {
         if let Ok(tx) = self.tx.lock() {
             let _ = tx.send(cmd);

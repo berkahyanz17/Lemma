@@ -34,10 +34,13 @@ pub enum Action {
     Theme,
     Shuffle,
     Repeat,
+    FullLyrics,
+    VolumeUp,
+    VolumeDown,
 }
 
 impl Action {
-    pub const ALL: [Action; 18] = [
+    pub const ALL: [Action; 21] = [
         Action::ShowHide,
         Action::Pin,
         Action::Lyrics,
@@ -56,6 +59,9 @@ impl Action {
         Action::Theme,
         Action::Shuffle,
         Action::Repeat,
+        Action::FullLyrics,
+        Action::VolumeUp,
+        Action::VolumeDown,
     ];
 
     /// Name in `config.json` (`"hotkeys": { "showHide": "Ctrl+Alt+L" }`).
@@ -79,6 +85,9 @@ impl Action {
             Action::Theme => "theme",
             Action::Shuffle => "shuffle",
             Action::Repeat => "repeat",
+            Action::FullLyrics => "fullLyrics",
+            Action::VolumeUp => "volumeUp",
+            Action::VolumeDown => "volumeDown",
         }
     }
 
@@ -102,6 +111,9 @@ impl Action {
             Action::Theme => "Ctrl+Alt+T",
             Action::Shuffle => "Ctrl+Alt+F",
             Action::Repeat => "Ctrl+Alt+O",
+            Action::FullLyrics => "Ctrl+Alt+V",
+            Action::VolumeUp => "Ctrl+Alt+=",
+            Action::VolumeDown => "Ctrl+Alt+-",
         }
     }
 }

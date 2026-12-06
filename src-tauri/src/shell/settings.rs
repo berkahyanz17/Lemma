@@ -151,6 +151,8 @@ pub struct Config {
     /// The island ignores the mouse and fades to half while the cursor is over it.
     pub click_through: bool,
     pub theme: Theme,
+    /// The wheel was used over the island once, so the "Scroll to change volume" hint stays away.
+    pub volume_hint_seen: bool,
     /// Hotkey overrides from config.json (`"hotkeys": {"retry": "Ctrl+Alt+F5"}`). Read only, never written by the app.
     pub hotkeys: std::collections::BTreeMap<String, String>,
 }
@@ -171,6 +173,7 @@ impl Default for Config {
             clock: true,
             click_through: false,
             theme: Theme::Default,
+            volume_hint_seen: false,
             hotkeys: Default::default(),
         }
     }
@@ -222,6 +225,9 @@ impl Config {
         if let Some(b) = v.get("clickThrough").and_then(Value::as_bool) {
             c.click_through = b;
         }
+        if let Some(b) = v.get("volumeHintSeen").and_then(Value::as_bool) {
+            c.volume_hint_seen = b;
+        }
         if let Some(t) = v.get("theme").and_then(Value::as_str).and_then(Theme::parse) {
             c.theme = t;
         }
@@ -256,6 +262,7 @@ impl Config {
             ("clock", json!(self.clock)),
             ("clickThrough", json!(self.click_through)),
             ("theme", json!(self.theme.key())),
+            ("volumeHintSeen", json!(self.volume_hint_seen)),
         ]
     }
 }
@@ -421,6 +428,15 @@ mod tests {
         let v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(v["vlcPassword"], "pw");
         assert_eq!(v["clock"], false);
+    }
+
+    #[test]
+    fn volume_hint_is_pending_until_seen_and_then_persists() {
+        assert!(!Config::default().volume_hint_seen);
+        let path = tmp("volhint");
+        let s = Settings::from_path(Some(path.clone()));
+        s.update(|c| c.volume_hint_seen = true);
+        assert!(Settings::from_path(Some(path)).get().volume_hint_seen);
     }
 
     #[test]

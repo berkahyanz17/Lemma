@@ -78,6 +78,17 @@ pub fn get_settings(settings: State<'_, Settings>) -> Config {
     settings.get()
 }
 
+/// The wheel was turned over the island: the "Scroll to change volume" hint is not needed any more.
+#[tauri::command]
+pub fn volume_hint_done(app: AppHandle) {
+    let settings = app.state::<Settings>();
+    if settings.get().volume_hint_seen {
+        return;
+    }
+    let config = settings.update(|c| c.volume_hint_seen = true);
+    let _ = app.emit("settings://changed", config);
+}
+
 /// Mouse wheel over the island: change the system volume by `steps` notches.
 #[tauri::command]
 pub fn volume_step(steps: i32) {
@@ -138,6 +149,20 @@ pub fn setup(app: &tauri::App) -> tauri::Result<()> {
     build_tray(app)?;
     spawn_watcher(app.handle().clone(), window);
     Ok(())
+}
+
+/// The monitor the island is on: the one chosen in the tray, else the primary one.
+pub fn target_monitor(app: &AppHandle) -> Option<tauri::Monitor> {
+    let window = app.get_webview_window("main")?;
+    let config = app.state::<Settings>().get();
+    let chosen = config.monitor.as_ref().and_then(|name| {
+        window
+            .available_monitors()
+            .ok()?
+            .into_iter()
+            .find(|m| m.name().map(String::as_str) == Some(name.as_str()))
+    });
+    chosen.or_else(|| window.primary_monitor().ok().flatten())
 }
 
 /// Put the canvas on the top edge of the chosen monitor: centred, or with the widest pill
@@ -478,6 +503,20 @@ pub fn run_action(app: &AppHandle, action: Action) {
         Action::PlayPause => app.state::<crate::media::MediaHandle>().send(Cmd::Toggle),
         Action::Prev => app.state::<crate::media::MediaHandle>().send(Cmd::Prev),
         Action::Next => app.state::<crate::media::MediaHandle>().send(Cmd::Next),
+        Action::FullLyrics => crate::fullscreen::toggle(app),
+        // Volume: VLC's own volume while VLC is the player (5% a step), else the Windows volume keys.
+        Action::VolumeUp | Action::VolumeDown => {
+            let steps = if action == Action::VolumeUp { 1 } else { -1 };
+            let handle = app.state::<crate::media::MediaHandle>();
+            let (source, volume) = handle.app_and_volume();
+            if source == "VLC" {
+                handle.send(Cmd::Volume(steps));
+                let now = (i32::from(volume) + steps * 5).clamp(0, 200);
+                flash(app, "VLC volume", &format!("{now}%"));
+            } else {
+                volume_step(steps);
+            }
+        }
         // VLC only; the other players ignore these two.
         Action::Shuffle => app.state::<crate::media::MediaHandle>().send(Cmd::Shuffle),
         Action::Repeat => app.state::<crate::media::MediaHandle>().send(Cmd::Repeat),
@@ -535,6 +574,9 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let next = plain("next", "Next".into(), Some(Action::Next))?;
     let pin = plain("pin", "Pin / unpin the island".into(), Some(Action::Pin))?;
     let lyrics_toggle = plain("lyrics-toggle", "Show / hide lyrics".into(), Some(Action::Lyrics))?;
+    let full_lyrics = plain("full-lyrics", "Full-screen lyrics".into(), Some(Action::FullLyrics))?;
+    let volume_up = plain("volume-up", "Volume up".into(), Some(Action::VolumeUp))?;
+    let volume_down = plain("volume-down", "Volume down".into(), Some(Action::VolumeDown))?;
     let shuffle = plain("shuffle", "Shuffle (VLC)".into(), Some(Action::Shuffle))?;
     let repeat = plain("repeat", "Repeat: off / all / one (VLC)".into(), Some(Action::Repeat))?;
     // Lyrics timing
@@ -603,7 +645,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let mut theme_rows: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = theme_items.iter().map(|(_, i)| i as _).collect();
     theme_rows.push(&theme_next);
     let theme = Submenu::with_items(app, "Theme", true, &theme_rows)?;
-    let control = Submenu::with_items(app, "Control", true, &[&play_pause, &prev, &next, &pin, &lyrics_toggle, &shuffle, &repeat])?;
+    let control = Submenu::with_items(app, "Control", true, &[&play_pause, &prev, &next, &pin, &lyrics_toggle, &full_lyrics, &volume_up, &volume_down, &shuffle, &repeat])?;
     let timing = Submenu::with_items(app, "Lyrics timing", true, &[&earlier, &later, &reset])?;
     let lyrics_covers = Submenu::with_items(
         app,
@@ -679,6 +721,9 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 "next" => run_action(app, Action::Next),
                 "pin" => run_action(app, Action::Pin),
                 "lyrics-toggle" => run_action(app, Action::Lyrics),
+                "full-lyrics" => run_action(app, Action::FullLyrics),
+                "volume-up" => run_action(app, Action::VolumeUp),
+                "volume-down" => run_action(app, Action::VolumeDown),
                 "shuffle" => run_action(app, Action::Shuffle),
                 "repeat" => run_action(app, Action::Repeat),
                 "batch-lyrics" => {

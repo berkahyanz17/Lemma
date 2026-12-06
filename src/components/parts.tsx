@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type WheelEvent } from "react";
 import { motion } from "motion/react";
-import { call } from "../lib/bridge";
+import { call, inTauri } from "../lib/bridge";
 import { useHotkeys, withKey } from "../hooks/useHotkeys";
 import { subscribeBands } from "../lib/viz";
 import type { MediaState, RepeatMode } from "../lib/types";
@@ -340,6 +340,24 @@ export function Controls({ playing, onPrev, onToggle, onNext, toggles, vlc, upNe
 }
 
 const CONFIRM_MS = 3000;
+
+/** Opens the full-screen lyrics window (the browser demo opens the same page in a new tab). */
+export function FullLyricsButton() {
+  const keys = useHotkeys();
+  return (
+    <button
+      type="button"
+      className="quit full-btn"
+      onClick={() => (inTauri ? void call("toggle_full_lyrics") : void window.open("#lyrics", "_blank"))}
+      aria-label="Full-screen lyrics"
+      title={withKey("Full-screen lyrics", keys.fullLyrics)}
+    >
+      <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+      </svg>
+    </button>
+  );
+}
 
 /** Small × that quits Lemma. The first click arms it ("Quit?"), a second click within 3 s quits. */
 export function QuitButton() {

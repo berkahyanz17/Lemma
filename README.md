@@ -30,10 +30,14 @@ Two small buttons sit beside the playback controls in the expanded view:
 - **Lyrics** (right, only on tracks that have lyrics): shows or hides the lyric lines, including the line in the peek.
 
 Both are remembered between runs (WebView `localStorage`).
+The first time you rest the cursor on the expanded island for about 2 s, a small hint says "Scroll to change volume"; it never shows again once you have used the wheel (`volumeHintSeen` in `config.json`; delete the key to see it again).
+
 Mouse wheel in the expanded view: over the **progress bar** it seeks (5 s per notch, up = forward);
 anywhere else on the island it changes the volume: **VLC's own volume** while VLC is the player (5% per notch, and a short "VLC volume 60%" shows), otherwise the **system volume** (the same as your keyboard's volume keys, so Windows shows its usual volume popup).
 
 With VLC as the player, a line **Up next: <title>** shows between the two times in the expanded and lyrics views (click it to skip ahead), and hovering **Next** lists the next three tracks. It is read from VLC's playlist once per track, and hidden while shuffle is on (the order is then unknown) or when the playing file isn't in the playlist.
+
+**Full-screen lyrics:** the corner button in the expanded view (or the tray row, or Ctrl+Alt+V) opens a borderless full-screen window on the island's monitor: big lyrics that keep the current line in the middle, the cover colour as background, cover, title and artist on top, controls and progress below. Click a line to jump there, scroll to look around (it returns to the current line after 3 s), Esc, the × or Ctrl+Alt+V closes it. Plain lyrics scroll as a column. The window exists only while it is open.
 
 While VLC is the player, the expanded view also has a **shuffle** and a **repeat** button beside Previous and Next (lit when on). Repeat cycles off, repeat the playlist, repeat this song. They need VLC's web interface (see VLC setup); other players don't show them.
 
@@ -48,7 +52,7 @@ Tray icon (groups are one level deep, and each row shows its hotkey at the right
 - **Show / hide Lemma**
 - **Appearance**: Position, Monitor, Clock in the small island, Click-through, Live equalizer
 - **Theme**: Default, Mint, Glossy, Vibrant (follows the cover), Rose, Midnight, Deep Ocean, Ember (check mark on the one in use), Next theme
-- **Control**: Play / pause, Previous, Next, Pin / unpin, Show / hide lyrics, Shuffle (VLC), Repeat (VLC)
+- **Control**: Play / pause, Previous, Next, Pin / unpin, Show / hide lyrics, Full-screen lyrics, Volume up, Volume down, Shuffle (VLC), Repeat (VLC)
 - **Lyrics timing**: earlier, later, reset
 - **Lyrics and covers**: Fetch lyrics, Fetch cover art, Retry for this track, download lyrics / covers for the whole VLC playlist
 - **Music library**: Save playing Spotify / YouTube Music songs, Library folder..., VLC setup...
@@ -350,6 +354,9 @@ Global, so they work whichever app has focus. All use Ctrl+Alt:
 | Ctrl+Alt+T | Next theme |
 | Ctrl+Alt+F | Shuffle on / off (VLC) |
 | Ctrl+Alt+O | Repeat: off, playlist, this song (VLC) |
+| Ctrl+Alt+V | Full-screen lyrics on / off |
+| Ctrl+Alt+= | Volume up (VLC: 5% of VLC's own volume; other players: Windows volume) |
+| Ctrl+Alt+- | Volume down (same) |
 | Ctrl+Alt+Q | Quit Lemma: press twice. The first press shows "Quit Lemma?" on the island, a second press within 3 s quits |
 
 Play / pause, previous and next control the player the island is showing (Windows media session or VLC), the same as

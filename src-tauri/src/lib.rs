@@ -3,6 +3,7 @@ use tauri::Manager;
 // One folder per feature, see CLAUDE.md "Layout" for what lives where.
 mod cover;
 mod download;
+mod fullscreen;
 mod hotkeys;
 mod library;
 mod lyrics;
@@ -51,7 +52,10 @@ pub fn run() {
             shell::overlay::get_settings,
             shell::overlay::quit_app,
             hotkeys::commands::get_hotkeys,
+            fullscreen::toggle_full_lyrics,
+            fullscreen::close_full_lyrics,
             shell::overlay::volume_step,
+            shell::overlay::volume_hint_done,
             shell::overlay::set_focusable,
             viz::vizrun::set_viz,
             shell::overlay::set_hit_rect,
