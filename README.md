@@ -2,6 +2,12 @@
 
 A dynamic-island style media overlay for Windows. Tauri 2 (Rust) + React + TypeScript + Motion.
 
+[![Download Lemma for Windows](https://img.shields.io/badge/Download-Lemma%20for%20Windows-f5c518?style=for-the-badge&logo=windows&logoColor=black)](https://github.com/berkahyanz17/Lemma/releases/latest/download/Lemma-latest.exe)
+[![Latest version](https://img.shields.io/github/v/release/berkahyanz17/Lemma?style=for-the-badge&label=latest&color=333)](https://github.com/berkahyanz17/Lemma/releases/latest)
+
+The button downloads the newest installer directly (no account needed). Windows SmartScreen shows "unknown
+publisher" once because the installer isn't code-signed: More info > Run anyway.
+
 > Lemma was called Island before. On first start it moves your old `%APPDATA%\island` folder (settings, VLC
 > password, lyrics and cover caches) to `%APPDATA%\lemma`, and an "Island" start-with-Windows entry is replaced by
 > a "Lemma" one. Uninstall the old Island first. `ISLAND_VLC_PASSWORD` still works next to `LEMMA_VLC_PASSWORD`.
@@ -33,7 +39,19 @@ The accent colour (equaliser, progress bar, active buttons) follows the cover: i
 
 The overlay is click-through everywhere except over the pill, never takes focus, stays out of
 Alt-Tab and the taskbar, and hides itself while a fullscreen app or game is running.
-Tray icon: show/hide, lyrics and cover fetching on/off, live equaliser, lyrics timing, lyrics and covers (retry, download the whole VLC playlist), monitor, position, library folder, VLC setup, start with Windows, check for updates, open logs folder, quit.
+Tray icon (groups are one level deep, and each row shows its hotkey at the right):
+
+- **Show / hide Lemma**
+- **Appearance**: Position, Monitor, Clock in the small island, Click-through, Live equalizer
+- **Theme**: Default, Light, Glossy, Vibrant, Midnight, Ember (check mark on the one in use), Next theme
+- **Control**: Play / pause, Previous, Next, Pin / unpin, Show / hide lyrics
+- **Lyrics timing**: earlier, later, reset
+- **Lyrics and covers**: Fetch lyrics, Fetch cover art, Retry for this track, download lyrics / covers for the whole VLC playlist
+- **Music library**: Save playing Spotify / YouTube Music songs, Library folder..., VLC setup...
+- **System**: Start with Windows, Check for updates, Open logs folder
+- **Quit** (quits at once)
+
+Hover a button on the island for a moment and its name and hotkey show (for example "Keep open (Ctrl+Alt+P)").
 
 ## Prerequisites (Windows)
 
@@ -58,8 +76,8 @@ tweaking the animation without compiling Rust.
 (per-user install, no admin rights; it appears in Apps & features and can be uninstalled normally).
 The bare `lemma.exe` next to it also works on its own.
 
-No Rust toolchain on the machine? Push the project to GitHub and run **Actions > Build installer**
-(`.github/workflows/build.yml`); the installer is attached to the run as an artifact.
+No Rust toolchain on the machine? Push the project to GitHub: the **Build installer** workflow
+(`.github/workflows/build.yml`) builds it and publishes it under Releases (see Updates).
 
 Once installed:
 - Only one Lemma runs at a time; launching it again does nothing.
@@ -70,19 +88,28 @@ Once installed:
 
 ## Updates
 
-Lemma can check GitHub for a newer version and install it. One-time setup:
-1. Push the project to a GitHub repo (private repos won't work for the check).
-2. Put the repo in `%APPDATA%\lemma\config.json`: `"updateRepo": "your-name/lemma"`, restart Lemma.
-3. To release: bump nothing by hand, just push a tag: `git tag v0.2.0 && git push --tags`. The workflow builds the
-   installer with that version and publishes a GitHub Release with it attached.
+Every push to `main` builds an installer on GitHub and publishes it as the newest release (workflow
+`.github/workflows/build.yml`, README-only pushes are skipped). Nothing to set up: Lemma looks at
+`berkahyanz17/Lemma` by default (`"updateRepo": "owner/name"` in `%APPDATA%\lemma\config.json` points it at a fork).
+
+**Versions.** The version is the number in the `VERSION` file plus the build number: `VERSION` = `0.16` gives
+0.16.1, 0.16.2, ... (the build number is GitHub's run number, so it only grows). Edit `VERSION` to start a new
+series (the suggestion is: minor = the update number, so Update 17 means `0.17`). Local `npm run tauri build`
+builds still say 0.1.0, which is older than every published build.
+
+**Releases.** Each build publishes `Lemma_<version>_x64-setup.exe` (what the updater downloads) and
+`Lemma-latest.exe` (a fixed name, used by the download button), and deletes the older releases and their tags, so
+the Releases page only has the newest build.
 
 Then, 45 seconds after start and every 12 hours, Lemma asks GitHub for the latest release. If it is newer than the
-running version, the tray item **Check for updates** turns into **Update to v0.2.0 (click to install)**; clicking it
-downloads the installer to your temp folder, starts it and quits Lemma so it can be replaced. The installer is
-only ever downloaded from `github.com/<updateRepo>/releases/download/...`. Clicking **Check for updates** when nothing
-is pending checks right away and tells you the result in the tray tooltip. Details go to `%APPDATA%\lemma\update.log`.
-There are no signing keys involved, so the trust is GitHub's HTTPS plus your own repo; releases from a repo you don't
-control would be trusted just the same, so only point `updateRepo` at your own.
+running version, the island says so and the tray item **System > Check for updates** turns into **Update to
+v0.16.7 (click to install)**; clicking it downloads the installer to your temp folder, starts it and quits Lemma so
+it can be replaced. The installer is only ever downloaded from `github.com/<repo>/releases/download/...`.
+
+Clicking **Check for updates** tells you the result on the island: *Lemma is up to date*, *Update vX available*,
+*No release published yet*, *Can't read the latest release*, or *Couldn't check for updates*. Every check, manual
+or automatic, is written to `%APPDATA%\lemma\update.log`. There are no signing keys involved, so the trust is
+GitHub's HTTPS plus your own repo; only point `updateRepo` at a repo you control.
 
 ## VLC setup
 
@@ -146,59 +173,75 @@ Notes:
 
 ```
 src/                     React UI
-  Lemma.tsx             state machine + morphing pill (Motion springs)
-  viz.ts                 shared listener for live equaliser levels
-  useSettings.ts         live settings from the tray
-  useVlcLink.ts, VlcSetup.tsx  VLC password hint and setup form
-  accent.ts / useAccent.ts  accent colour from the cover (canvas, 24x24 sample)
-  parts.tsx              cover art, equaliser, progress bar, controls
-  layout.ts              pill sizes per state, hit-test rect  <- tweak sizes here
-  useMedia.ts            subscribes to the native media state
-  useCover.ts            web cover for the current track when the player has none
-  useLyrics.ts           lyrics for the current track + which line is current (timer-based, no per-frame polling)
-  bridge.ts              invoke/listen wrappers (no-ops outside Tauri)
-src-tauri/src/
-  gsmtc.rs               Windows media session reader + playback commands (WinRT)
-  win32.rs               overlay window styles (and focus on/off for the setup form), fullscreen detection
-  vlc.rs                 VLC source over its HTTP interface, incl. playlist listing (std-only client, has tests)
-  lrc.rs                 LRC parser, LRCLIB client (ureq), save-beside-file / cache logic (has tests)
-  cover.rs               cover art lookup: iTunes, MusicBrainz/CAA, save-beside-file / cache (has tests)
-  coverwork.rs           cover worker thread, mirrors lyrics.rs
-  lyrics.rs              lyrics worker thread: lookups off the media thread, pushes results to the UI
-  batch.rs               playlist batch loop (progress, stop) and playlist -> queries (has tests)
-  batchrun.rs            runs a batch in the background from the tray
-  viz.rs                 audio -> equaliser bands: FFT, smoothing (pure, has tests)
-  wasapi.rs              system audio capture (WASAPI loopback), runs only while needed
-  vizrun.rs              capture thread + `viz://bands` events, `set_viz` from the UI
-  updater.rs             GitHub Releases check, version compare, installer download (has tests)
-  updaterun.rs           update check schedule + tray item
-  kind.rs / download.rs  which items are streamed songs; when a download starts (pure, tested)
-  ytdlp.rs / sha256.rs   yt-dlp driver, checksum-verified install (tested with stubs and a mock server)
-  hotkeys.rs / hotkeyrun.rs  hotkey combos and defaults (pure, tested) and the Windows registration
-  subs.rs / subsrun.rs   subtitle parser (VTT/SRT, language choice; pure, tested) and worker
-  downloadrun.rs         download worker (tray tooltip, downloads.log)
-  settings.rs            live settings in config.json (tray changes are saved without touching other keys; has tests)
-  paths.rs               %APPDATA%\lemma
-  startup.rs             single-instance lock, start-with-Windows (Run key)
-  crash.rs               panic hook + UI error sink -> %APPDATA%\lemma\crash.log
-  media.rs               media thread: poll both sources, emit on change, Tauri commands
-  overlay.rs             placement, click-through hit testing, tray
-  model.rs               shared state/command types
-  demo.rs                fake media source for non-Windows builds
+  main.tsx               entry point
+  components/
+    Lemma.tsx            state machine + morphing pill (Motion springs)
+    parts.tsx            cover art, equaliser, progress bar, controls
+    VlcSetup.tsx, LibrarySetup.tsx  VLC password hint / library folder forms
+    ErrorBoundary.tsx    remounts the UI after a render error
+  hooks/
+    useMedia.ts          subscribes to the native media state
+    useLyrics.ts         lyrics for the current track + which line is current (timer-based, no per-frame polling)
+    useCover.ts          web cover for the current track when the player has none
+    useSettings.ts       live settings from the tray
+    useAccent.ts         accent colour from the cover (canvas, 24x24 sample; see lib/accent.ts)
+    useClock.ts, useVlcLink.ts, usePersisted.ts
+  lib/
+    bridge.ts            invoke/listen wrappers (no-ops outside Tauri)
+    layout.ts            pill sizes per state, hit-test rect  <- tweak sizes here
+    types.ts, accent.ts
+    viz.ts               shared listener for live equaliser levels
+  styles/                index.css imports base, rows, equalizer, expanded, lyrics, controls, setup, themes (per-theme colours)
+src-tauri/src/           one folder per feature; a folder's mod.rs is its main file
+  lib.rs                 module list and Tauri command registration
+  shell/                 the app around the island
+    overlay.rs           placement, click-through hit testing, tray, hotkey actions
+    win32.rs             overlay window styles (and focus on/off for the setup form), fullscreen detection, hotkey calls
+    startup.rs           single-instance lock, start-with-Windows (Run key)
+    settings.rs          live settings in config.json (tray changes are saved without touching other keys; has tests)
+    paths.rs, crash.rs   %APPDATA%\lemma; panic hook + UI error sink -> crash.log
+  media/                 where the music comes from
+    mod.rs               media thread: poll both sources, emit on change, Tauri commands
+    model.rs             shared state/command types
+    gsmtc.rs             Windows media session reader + playback commands (WinRT)
+    vlc.rs               VLC source over its HTTP interface, incl. playlist listing (std-only client, has tests)
+    demo.rs              fake media source for non-Windows builds
+  lyrics/
+    mod.rs               lyrics worker thread: lookups off the media thread, pushes results to the UI
+    lrc.rs               LRC parser, LRCLIB client (ureq), save-beside-file / cache logic (has tests)
+  cover/
+    mod.rs               cover art lookup: iTunes, MusicBrainz/CAA, save-beside-file / cache (has tests)
+    coverwork.rs         cover worker thread, mirrors lyrics/mod.rs
+  library/               Lemmabase folder and the background lookups
+    mod.rs               Lemmabase paths (pure, tested)
+    librarycmd.rs        library folder commands and the folder picker
+    schedule.rs          lookup queue: current track first, back-off retries
+    batch.rs, batchrun.rs  playlist batch loop (progress, stop) and its background runner
+  download/              saving streamed songs
+    mod.rs               when a download starts (pure, tested)
+    kind.rs              which items are streamed songs
+    ytdlp.rs, sha256.rs  yt-dlp driver, checksum-verified install (tested with stubs and a mock server)
+    downloadrun.rs       download worker (tray tooltip, downloads.log)
+  viz/                   equaliser
+    mod.rs               audio -> equaliser bands: FFT, smoothing (pure, has tests)
+    wasapi.rs            system audio capture (WASAPI loopback), runs only while needed
+    vizrun.rs            capture thread + `viz://bands` events, `set_viz` from the UI
+  hotkeys/               hotkey combos, defaults and display text (pure, tested); hotkeyrun.rs is the Windows registration; commands.rs tells the UI the active keys
+  update/                updater.rs (GitHub Releases check, version compare, installer download; has tests), updaterun.rs (schedule + tray item)
 ```
 
 ## How it fits together
 
-- `media.rs` polls the media session every 400 ms on its own thread and emits `media://state` only
+- `media/mod.rs` polls the media session every 400 ms on its own thread and emits `media://state` only
   when the track, play state or cover changes, or the position jumps (a seek). Between events the UI
   extrapolates the progress bar itself.
-- The window is a fixed transparent 480x270 canvas. `overlay.rs` tracks the cursor and toggles
+- The window is a fixed transparent 480x270 canvas. `shell/overlay.rs` tracks the cursor and toggles
   click-through depending on whether it is inside the pill's rectangle (reported by the UI via
   `set_hit_rect`), and sends `lemma://over` so the UI knows when to expand.
 - The cursor check reads the cursor and window rectangle straight from Win32 and ticks every 16 ms only
   when the cursor is within ~120 px of the pill (60 ms otherwise, 250 ms when there is no media), so the
   idle cost is near zero. VLC is skipped for 2 s after any failed request instead of being retried every poll.
-- If you change the canvas size, change it in both `overlay.rs` (`CANVAS_W/H`) and `src/layout.ts`.
+- If you change the canvas size, change it in both `shell/overlay.rs` (`CANVAS_W/H`) and `src/lib/layout.ts`.
 
 ## Plain-text lyrics
 
@@ -261,24 +304,6 @@ Things to know:
   found.
 - Config key: `"downloads": true` in `config.json` (the tray writes it).
 
-## Subtitles for videos
-
-Tray > **Subtitles for YouTube and other videos** (off by default, `"subtitles": true` in `config.json`). When a
-browser plays something that is not a streamed song (YouTube, a lecture, any video that reports a title and a length
-between 1 minute and 4 hours) and has played for a few seconds, Lemma finds the video with yt-dlp (same tool, same
-first-use download and checks as song saving, see above), gets its `.vtt` subtitles and shows them in the lyrics
-view, line by line, in time with the video. They are cached in `%APPDATA%\lemma\subtitles` (never in your library
-folder, so your music lyrics stay clean) and reused next time without the network. Details: `subtitles.log`.
-
-- Language order: **English, then Indonesian, then the video's own** (YouTube's automatic caption in the spoken
-  language). Manual subtitles in some other language are not fetched.
-- The video is matched by title and length (within 3 seconds), the same way songs are, so a re-upload with a
-  different length is not matched. Videos with no subtitles are not searched again in the same session; **Retry
-  lyrics and cover for this track** clears that.
-- Real lyrics win: if lyrics were already found for the item, subtitles don't replace them. The **Fetch lyrics** switch
-  and the lyrics on/off button also hide subtitles, since they use the same view. The same Deno/Node note applies.
-- Needs the video to be playing in a browser that reports it to Windows (Chrome, Edge, Firefox, Brave, Opera, Vivaldi).
-
 ## App icon
 
 A lemon slice on a dark rounded square, in `src-tauri/icons` (`icon.ico` with 16-256 px sizes, plus PNGs). It is the
@@ -318,12 +343,14 @@ Global, so they work whichever app has focus. All use Ctrl+Alt:
 | Ctrl+Alt+A | Next position (centre / left / right) |
 | Ctrl+Alt+S | Save playing Spotify / YouTube Music songs on / off (asks for a library folder if none) |
 | Ctrl+Alt+R | Retry lyrics and cover for this track (VLC and Spotify / YouTube Music) |
+| Ctrl+Alt+T | Next theme |
+| Ctrl+Alt+Q | Quit Lemma: press twice. The first press shows "Quit Lemma?" on the island, a second press within 3 s quits |
 
 Play / pause, previous and next control the player the island is showing (Windows media session or VLC), the same as
 its buttons. Show / hide used to be Ctrl+Alt+L; if your `config.json` still sets `"showHide": "Ctrl+Alt+L"`, that
 wins and Next is skipped (see `hotkeys.log`): remove the entry or pick another combo.
 
-The others do the same thing as the matching tray items, and the tray check marks follow. To change one, add a `hotkeys`
+The others do the same thing as the matching tray items, and the tray check marks follow. The tray and the button hints show the hotkeys that are really active (one that Windows refused is not shown). To change one, add a `hotkeys`
 object to `%APPDATA%\lemma\config.json` and restart Lemma:
 
 ```json
@@ -331,7 +358,7 @@ object to `%APPDATA%\lemma\config.json` and restart Lemma:
 ```
 
 Names: `showHide`, `pin`, `lyrics`, `clickThrough`, `earlier`, `later`, `resetTiming`, `monitor`, `position`,
-`saveSongs`, `retry`, `playPause`, `prev`, `next`. An empty string turns that hotkey off. Combos need Ctrl, Alt or Win (so they never steal normal
+`saveSongs`, `retry`, `playPause`, `prev`, `next`, `quit`, `theme`. An empty string turns that hotkey off. Combos need Ctrl, Alt or Win (so they never steal normal
 typing) plus a letter, digit, F1-F24, arrow/Home/End/Page keys, Space, or one of `[ ] ; ' , . / \ - = \``. A combo
 that another app already owns, or a typo, is skipped and written to `%APPDATA%\lemma\hotkeys.log`. On some
 European layouts Ctrl+Alt is AltGr, which can clash with typing characters; change the combo there.

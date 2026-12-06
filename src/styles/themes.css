@@ -1,0 +1,75 @@
+/* Themes: each block overrides the tokens in base.css. The default theme is base.css itself.
+   `data-theme` is set on <html> by useTheme; names match Theme::key() in shell/settings.rs. */
+
+/* Light: bright pill, dark text. The accent is darkened so it reads on white. */
+[data-theme="light"] {
+  color-scheme: light;
+  --fg: 22 22 28;
+  --ink: #16161a;
+  --on-ink: #fff;
+  --pill-bg: #f4f4f6;
+  --pill-shadow: rgba(0, 0, 0, 0.22);
+  --art-from: #dcdce2;
+  --art-to: #c4c4cc;
+  --accent: #4a4a55;
+  --accent-keep: 62%;
+}
+[data-theme="light"] .pill { box-shadow: inset 0 0 0 1px rgb(var(--fg) / 0.1), 0 8px 24px var(--pill-shadow); }
+[data-theme="light"] .quit.armed { color: #c62828; background: rgba(198, 40, 40, 0.12); }
+[data-theme="light"] .notice-icon { background: rgba(198, 40, 40, 0.12); color: #c62828; }
+[data-theme="light"] .status.good { color: #1f7a35; }
+[data-theme="light"] .status.bad { color: #c62828; }
+[data-theme="light"] .app.switch.warn { color: #c62828; background: rgba(198, 40, 40, 0.1); }
+[data-theme="light"] .app.switch.warn:hover { color: #fff; background: rgba(198, 40, 40, 0.8); }
+
+/* Glossy: dark glass with a bright rim and a soft highlight over the top half. */
+[data-theme="glossy"] {
+  --pill-bg: linear-gradient(180deg, #2b2e36 0%, #101216 52%, #000 100%);
+  --art-from: #34373f;
+  --art-to: #1a1c21;
+}
+[data-theme="glossy"] .pill {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.38),
+    inset 0 0 0 1px rgb(255 255 255 / 0.1),
+    0 10px 28px var(--pill-shadow);
+}
+[data-theme="glossy"] .pill::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 52% 0;
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0.02));
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* Vibrant: the pill takes the colour of the cover (--accent is set from the cover art). */
+[data-theme="vibrant"] {
+  --pill-bg: color-mix(in srgb, var(--accent) 26%, #07070a);
+  --art-from: color-mix(in srgb, var(--accent) 30%, #1a1a1f);
+  --art-to: color-mix(in srgb, var(--accent) 12%, #0c0c10);
+  --accent: #ff6fa5;
+}
+[data-theme="vibrant"] .pill { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12), 0 8px 24px var(--pill-shadow); }
+
+/* Midnight: deep blue. */
+[data-theme="midnight"] {
+  --fg: 214 226 255;
+  --ink: #eef3ff;
+  --on-ink: #0a1024;
+  --pill-bg: #070b1c;
+  --art-from: #1b2547;
+  --art-to: #0d1430;
+  --accent: #7aa2ff;
+}
+
+/* Ember: warm dark brown with an orange accent. */
+[data-theme="ember"] {
+  --fg: 255 232 214;
+  --ink: #fff1e6;
+  --on-ink: #1c0c06;
+  --pill-bg: #180b06;
+  --art-from: #3a1b0e;
+  --art-to: #1d0d07;
+  --accent: #ff8a3d;
+}

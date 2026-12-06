@@ -1,5 +1,9 @@
 node_modules
 dist
-src-tauri/target
+# The build output is ignored, except the release exe, so each build you commit shows a newer lemma.exe.
+src-tauri/target/*
+!src-tauri/target/release/
+src-tauri/target/release/*
+!src-tauri/target/release/lemma.exe
 src-tauri/gen
 *.log

@@ -1,0 +1,90 @@
+.row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+}
+.row.compact {
+  justify-content: space-between;
+  padding: 0 14px 0 7px;
+}
+.clock {
+  flex: 1;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--fg) / 0.82);
+  white-space: nowrap;
+}
+.row.peek {
+  gap: 12px;
+  padding: 0 22px 0 10px;
+}
+
+.art {
+  flex: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: var(--dim);
+  background: linear-gradient(135deg, var(--art-from), var(--art-to));
+}
+.art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.meta {
+  flex: 1;
+  min-width: 0;
+}
+.title,
+.artist,
+.app {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.title {
+  font-weight: 600;
+  font-size: 14px;
+}
+.title.big {
+  font-size: 17px;
+}
+.artist {
+  color: var(--dim);
+  margin-top: 2px;
+}
+.app {
+  margin-top: 4px;
+  font-size: 11px;
+  color: rgb(var(--fg) / 0.4);
+  letter-spacing: 0.02em;
+}
+
+.app.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: -6px;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: rgb(var(--fg) / 0.08);
+  font: inherit;
+  font-size: 11px;
+  color: rgb(var(--fg) / 0.6);
+  cursor: pointer;
+}
+.app.switch:hover { color: var(--ink); background: rgb(var(--fg) / 0.16); }
+.app.switch:focus { outline: none; }
+
+.glyph {
+  flex: none;
+  color: var(--dim);
+}

@@ -1,0 +1,80 @@
+.progress {
+  margin-top: 2px;
+}
+.track {
+  padding: 5px 0;
+}
+.track.seekable {
+  cursor: pointer;
+}
+.bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--faint);
+  overflow: hidden;
+  transition: height 120ms ease;
+}
+.track.seekable:hover .bar {
+  height: 6px;
+}
+.fill {
+  height: 100%;
+  background: var(--accent-use);
+  transform-origin: left;
+  transform: scaleX(0);
+}
+.times {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--fg) / 0.5);
+}
+
+.controls {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 18px;
+}
+.controls button {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 36px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    transform 90ms ease;
+}
+.controls button:hover {
+  background: rgb(var(--fg) / 0.12);
+}
+.controls button:active {
+  transform: scale(0.9);
+}
+.controls button:focus {
+  outline: none;
+}
+.controls .side {
+  position: absolute;
+  top: 50%;
+  width: 30px;
+  height: 30px;
+  margin-top: -15px;
+  border-radius: 10px;
+  color: rgb(var(--fg) / 0.4);
+}
+.controls .side.left { left: 0; }
+.controls .side.right { right: 0; }
+.controls .side.on { color: var(--accent-use); }
+.controls .side:hover { color: var(--ink); }
+.controls .side.on:hover { color: var(--accent-use); }
+.controls .main {
+  width: 46px;
+}
