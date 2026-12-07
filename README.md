@@ -35,7 +35,7 @@ The first time you rest the cursor on the expanded island for about 2 s, a small
 Mouse wheel in the expanded view: over the **progress bar** it seeks (5 s per notch, up = forward);
 anywhere else on the island it changes the volume: **VLC's own volume** while VLC is the player (5% per notch, and a short "VLC volume 60%" shows), otherwise the **system volume** (the same as your keyboard's volume keys, so Windows shows its usual volume popup).
 
-With VLC as the player, a line **Up next: <title>** shows between the two times in the expanded and lyrics views (click it to skip ahead), and hovering **Next** lists the next three tracks. It is read from VLC's playlist once per track, and hidden while shuffle is on (the order is then unknown) or when the playing file isn't in the playlist.
+With VLC as the player, a line **Up next: <title>** shows between the two times in the expanded and lyrics views (click it to skip ahead), and hovering **Next** lists the next three tracks. It is read from VLC's playlist once per track, and hidden while shuffle is on (the order is then unknown) or when the playing file isn't in the playlist. Tray > Appearance > **Show Up next (VLC)** turns it off (`"upNext": false`).
 
 **Full-screen lyrics:** the corner button in the expanded view (or the tray row, or Ctrl+Alt+V) opens a borderless full-screen window on the island's monitor: big lyrics that keep the current line in the middle, the cover colour as background, cover, title and artist on top, controls and progress below. Click a line to jump there, scroll to look around (it returns to the current line after 3 s), Esc, the × or Ctrl+Alt+V closes it. Plain lyrics scroll as a column. The window exists only while it is open.
 
@@ -50,7 +50,7 @@ Alt-Tab and the taskbar, and hides itself while a fullscreen app or game is runn
 Tray icon (groups are one level deep, and each row shows its hotkey at the right):
 
 - **Show / hide Lemma**
-- **Appearance**: Position, Monitor, Clock in the small island, Click-through, Live equalizer
+- **Appearance**: Position, Monitor, Clock in the small island, Show Up next (VLC), Click-through, Live equalizer
 - **Theme**: Default, Mint, Glossy, Vibrant (follows the cover), Rose, Midnight, Deep Ocean, Ember (check mark on the one in use), Next theme
 - **Control**: Play / pause, Previous, Next, Pin / unpin, Show / hide lyrics, Full-screen lyrics, Volume up, Volume down, Shuffle (VLC), Repeat (VLC)
 - **Lyrics timing**: earlier, later, reset

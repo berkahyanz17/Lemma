@@ -127,13 +127,13 @@ export default function FullLyrics() {
             transition={{ type: "spring", stiffness: 120, damping: 22, mass: 0.9 }}
           >
             {lines.map((line, i) => {
-              const { opacity, blur } = emphasis(idx < 0 ? i + 1 : i - idx);
+              const { opacity } = emphasis(idx < 0 ? i + 1 : i - idx);
               return (
                 <button
                   type="button"
                   key={i}
-                  className={i === idx ? "fl-line cur" : "fl-line"}
-                  style={{ opacity, filter: blur ? `blur(${blur}px)` : undefined }}
+                  className={i === idx ? "fl-line cur" : line.text ? "fl-line" : "fl-line gap"}
+                  style={{ opacity }}
                   onClick={() => seekToLine(line.t)}
                   tabIndex={-1}
                 >

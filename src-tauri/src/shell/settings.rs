@@ -148,6 +148,8 @@ pub struct Config {
     pub downloads: bool,
     /// Clock in the small (compact) pill.
     pub clock: bool,
+    /// Show "Up next" (VLC playlist) in the expanded island.
+    pub up_next: bool,
     /// The island ignores the mouse and fades to half while the cursor is over it.
     pub click_through: bool,
     pub theme: Theme,
@@ -171,6 +173,7 @@ impl Default for Config {
             library_asked: false,
             downloads: false,
             clock: true,
+            up_next: true,
             click_through: false,
             theme: Theme::Default,
             volume_hint_seen: false,
@@ -219,6 +222,9 @@ impl Config {
         if let Some(b) = v.get("downloads").and_then(Value::as_bool) {
             c.downloads = b;
         }
+        if let Some(b) = v.get("upNext").and_then(Value::as_bool) {
+            c.up_next = b;
+        }
         if let Some(b) = v.get("clock").and_then(Value::as_bool) {
             c.clock = b;
         }
@@ -260,6 +266,7 @@ impl Config {
             ("libraryAsked", json!(self.library_asked)),
             ("downloads", json!(self.downloads)),
             ("clock", json!(self.clock)),
+            ("upNext", json!(self.up_next)),
             ("clickThrough", json!(self.click_through)),
             ("theme", json!(self.theme.key())),
             ("volumeHintSeen", json!(self.volume_hint_seen)),
@@ -437,6 +444,15 @@ mod tests {
         let s = Settings::from_path(Some(path.clone()));
         s.update(|c| c.volume_hint_seen = true);
         assert!(Settings::from_path(Some(path)).get().volume_hint_seen);
+    }
+
+    #[test]
+    fn up_next_is_on_by_default_and_can_be_turned_off() {
+        let path = tmp("upnext");
+        let s = Settings::from_path(Some(path.clone()));
+        assert!(s.get().up_next);
+        s.update(|c| c.up_next = false);
+        assert!(!Settings::from_path(Some(path)).get().up_next);
     }
 
     #[test]

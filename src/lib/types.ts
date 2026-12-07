@@ -48,6 +48,8 @@ export interface Settings {
   lyricsOffsetMs: number;
   /** Clock in the small island. */
   clock: boolean;
+  /** Show "Up next" for VLC. */
+  upNext: boolean;
   /** The island ignores the mouse and fades while hovered. */
   clickThrough: boolean;
   /** Look of the island, see styles/themes.css. */

@@ -5,12 +5,14 @@ export function centreOffset(boxHeight: number, top: number, height: number): nu
   return boxHeight / 2 - (top + height / 2);
 }
 
-/** How a line looks, by how many lines it is from the current one: the current line is bright and sharp,
- *  the others fade and blur a little more the farther they are. */
-export function emphasis(distance: number): { opacity: number; blur: number } {
+/** How a line looks, by its distance from the current one (negative = already sung): the current line is
+ *  full white, upcoming lines are dimmer, sung lines dimmer still, and both fade the farther they are.
+ *  No blur: it makes far lines unreadable. */
+export function emphasis(distance: number): { opacity: number } {
   const d = Math.abs(distance);
-  if (d === 0) return { opacity: 1, blur: 0 };
-  return { opacity: Math.max(0.15, 0.55 - (d - 1) * 0.12), blur: Math.min(1.5, d * 0.4) };
+  if (d === 0) return { opacity: 1 };
+  const start = distance < 0 ? 0.32 : 0.5;
+  return { opacity: Math.max(0.14, start - (d - 1) * 0.08) };
 }
 
 /** Wheel movement that moves the lyrics by hand is limited to what the list can scroll. */

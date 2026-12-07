@@ -365,7 +365,7 @@ export default function Lemma() {
         </Layer>
 
         <Layer show={mode === "expanded"} w={SIZE.expanded.w} h={SIZE.expanded.h}>
-          <Expanded media={media} controls={controls} running={mode === "expanded"} art={art} toggles={toggles} vlcLink={vlcLink} onSetup={openSetup} />
+          <Expanded media={media} controls={controls} running={mode === "expanded"} art={art} toggles={toggles} vlcLink={vlcLink} onSetup={openSetup} showUpNext={settings.upNext} />
         </Layer>
 
         <Layer show={mode === "lyrics"} w={SIZE.lyrics.w} h={SIZE.lyrics.h}>
@@ -377,6 +377,7 @@ export default function Lemma() {
             toggles={toggles}
             vlcLink={vlcLink}
             onSetup={openSetup}
+            showUpNext={settings.upNext}
             lyrics={
               plainLines ? (
                 <PlainLyrics key={state.trackKey} lines={plainLines} />
@@ -430,12 +431,15 @@ interface ExpandedProps {
   /** VLC's web interface wants another password: the player chip becomes a link to the setup form. */
   vlcLink: VlcLink;
   onSetup: () => void;
+  /** The "Up next" setting (tray). */
+  showUpNext: boolean;
   /** Lyric lines, shown between the track info and the progress bar. */
   lyrics?: ReactNode;
 }
 
-function Expanded({ media, controls, running, art, toggles, vlcLink, onSetup, lyrics }: ExpandedProps) {
-  const { state, receivedAt } = media;
+function Expanded({ media, controls, running, art, toggles, vlcLink, onSetup, showUpNext, lyrics }: ExpandedProps) {
+  const { receivedAt } = media;
+  const state = showUpNext ? media.state : { ...media.state, upNext: [] };
   // Shuffle and repeat exist for VLC only.
   const vlcModes =
     state.app === "VLC"

@@ -606,6 +606,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         Ok(item)
     };
     let clock = check("clock", "Clock in the small island", true, config.clock, None)?;
+    let up_next = check("up-next", "Show Up next (VLC)", true, config.up_next, None)?;
     let theme_items = Theme::ALL
         .iter()
         .map(|t| Ok((*t, check(&format!("theme-{}", t.key()), t.label(), true, config.theme == *t, None)?)))
@@ -641,7 +642,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 
     // One level of groups, no nesting. Order: Appearance, Control, Lyrics timing, Lyrics and covers,
     // Music library, System.
-    let appearance = Submenu::with_items(app, "Appearance", true, &[&align, &monitor, &clock, &click_through, &viz])?;
+    let appearance = Submenu::with_items(app, "Appearance", true, &[&align, &monitor, &clock, &up_next, &click_through, &viz])?;
     let mut theme_rows: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = theme_items.iter().map(|(_, i)| i as _).collect();
     theme_rows.push(&theme_next);
     let theme = Submenu::with_items(app, "Theme", true, &theme_rows)?;
@@ -701,6 +702,11 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                     let want = !app.state::<Settings>().get().clock;
                     let c = apply(app, |c| c.clock = want);
                     let _ = clock.set_checked(c.clock);
+                }
+                "up-next" => {
+                    let want = !app.state::<Settings>().get().up_next;
+                    let c = apply(app, |c| c.up_next = want);
+                    let _ = up_next.set_checked(c.up_next);
                 }
                 "click-through" => run_action(app, Action::ClickThrough),
                 "earlier" => run_action(app, Action::Earlier),

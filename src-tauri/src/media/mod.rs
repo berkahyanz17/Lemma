@@ -278,7 +278,9 @@ fn run(
 
         let mut next = reader.read();
         next.track_key = next.compute_track_key();
-        fill_up_next(&reader.vlc, &mut next, &mut up_next);
+        if app.state::<Settings>().get().up_next {
+            fill_up_next(&reader.vlc, &mut next, &mut up_next);
+        }
 
         // Tell the UI when VLC's web interface starts or stops answering, or wants another password.
         let link = reader.vlc.link();
