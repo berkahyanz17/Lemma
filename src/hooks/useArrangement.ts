@@ -49,9 +49,9 @@ export function useArrangement(ids: string[]) {
   }, [arr, stored]);
   useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
 
-  const apply = useCallback((next: Arrangement) => {
+  const apply = useCallback((next: Arrangement): Arrangement => {
     const before = arrRef.current.order[0];
-    if (next === arrRef.current) return;
+    if (next === arrRef.current) return next;
     setStored(next);
     save(next);
     const after = next.order[0];
@@ -63,14 +63,15 @@ export function useArrangement(ids: string[]) {
         window.setTimeout(() => setSwap(null), SWAP_END_MS),
       ];
     }
+    return next;
   }, []);
 
   return {
     order: arr.order,
     swap,
-    /** The arrange key: swap or rotate. */
+    /** The arrange key: swap or rotate. Returns the new arrangement (its first id is the centre). */
     arrange: useCallback(() => apply(step(arrRef.current)), [apply]),
-    /** Bring one island to the centre. */
+    /** Bring one island to the centre. Returns the new arrangement. */
     bring: useCallback((id: string) => apply(focus(arrRef.current, id)), [apply]),
   };
 }

@@ -5,7 +5,7 @@ export const CANVAS = { w: 860, h: 290 } as const;
 export const TOP = 10;
 
 /** "lyrics" is the expanded view with room for three lyric lines. */
-export type Mode = "hidden" | "compact" | "peek" | "expanded" | "lyrics" | "notice" | "setup" | "fix" | "keys" | "mini";
+export type Mode = "hidden" | "compact" | "peek" | "expanded" | "lyrics" | "notice" | "setup" | "fix" | "mini";
 
 /** Pill dimensions per mode, in logical px. */
 export const SIZE: Record<Mode, { w: number; h: number; r: number }> = {
@@ -20,7 +20,6 @@ export const SIZE: Record<Mode, { w: number; h: number; r: number }> = {
   setup: { w: 420, h: 234, r: 30 },
   /** The "Fix this song" form: a search box and a short list of songs. */
   fix: { w: 420, h: 258, r: 30 },
-  keys: { w: 420, h: 268, r: 30 },
   /** The main pill when another island has the centre: art, title, artist. */
   mini: { w: 200, h: 62, r: 24 },
 };

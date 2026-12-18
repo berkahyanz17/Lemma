@@ -37,7 +37,7 @@ anywhere else on the island it changes the volume: **VLC's own volume** while VL
 
 With VLC as the player, a line **Up next: <title>** shows between the two times in the expanded and lyrics views (click it to skip ahead), and hovering **Next** lists the next three tracks. It is read from VLC's playlist once per track, and hidden while shuffle is on (the order is then unknown) or when the playing file isn't in the playlist. Tray > Appearance > **Show Up next (VLC)** turns it off (`"upNext": false`).
 
-**Full-screen lyrics:** the corner button in the expanded view (or the tray row, or Ctrl+Alt+V) opens a borderless full-screen window on the island's monitor: big lyrics that keep the current line in the middle, the cover colour as background, cover, title and artist on top, controls and progress below. Click a line to jump there, scroll to look around (it returns to the current line after 3 s), Esc, the × or Ctrl+Alt+V closes it. Plain lyrics scroll as a column. The window exists only while it is open.
+**Full-screen lyrics:** the corner button in the expanded view (or the tray row, or Ctrl+Alt+V) opens a borderless full-screen window on the island's monitor: big lyrics that keep the current line in the middle, the background and text colours of **your chosen theme** (all eight; Mint is light with dark text, Vibrant uses the cover colour), cover, title and artist on top, controls and progress below. Click a line to jump there, scroll to look around (it returns to the current line after 3 s), Esc, the × or Ctrl+Alt+V closes it. Plain lyrics scroll as a column. The window exists only while it is open.
 
 While VLC is the player, the expanded view also has a **shuffle** and a **repeat** button beside Previous and Next (lit when on). Repeat cycles off, repeat the playlist, repeat this song. They need VLC's web interface (see VLC setup); other players don't show them.
 
@@ -434,30 +434,41 @@ display and for the lyrics and cover lookups, also after a restart.
 - With a key saved, a playing VLC file with no artist or no title is named automatically, once per run.
 - Short or noisy recordings may not match; AcoustID knows studio recordings best. Log: `fingerprint.log`.
 
-## Other players (Update 25)
+## Other players (Update 25, arranged since Update 28)
 
-When two players are playing at once (Spotify and a browser video, or VLC next to a Windows session), the one on show is the
-main island and every other playing one gets a small island beside it while the main island is open. It shows the cover, title
-and artist; **click it** to bring that player to the main island (the one that was on show becomes the small island). At most
-three extra islands; paused players get none. They always sit on the outside of the arrangement and are not part of Ctrl+Alt+N.
+When several players are playing at once (Spotify, YouTube and YouTube Music in the browser, VLC, ...), the one on show is
+the main island and every other playing one gets a small island while the main island is open (up to 3 extra, 5 islands
+in all). They are part of the arrangement now: **Ctrl+Alt+N** (or a click on a small island) brings the next player to the
+centre **and switches to it**, so its lyrics, cover and controls show on the main island and the one you left becomes a small
+island. All six layouts (Ctrl+Alt+A) show them. Each player keeps its place when its title changes, and two tabs of the
+same browser are told apart.
 
-## Identify a song (Update 24)
+- Windows only lists players that have a media session; a paused tab can vanish from the list, and only playing players
+  get an island. When Windows itself switches to another player and the main one was in the centre, the new one takes the centre.
+- Caveat: Windows tells us the "current" player by app name only, so with two tabs of one browser the first one is taken
+  until you pick the other; the order Windows lists sessions in decides which tab is "#0" and "#1".
+- Switching takes about half a second (the lyrics and cover are looked up again).
 
-The small round **Lemma logo** island (beside the main one while it is open) listens to what your PC plays and asks
-[AudD](https://audd.io) what it is. **Tap** = listen once (about 10 s, a thin arc shows the time, rings follow the loudness).
-**Hold** = auto mode: it listens again every 30 s to 90 s, shows an **AUTO** mark the whole time, and stops by itself after
-20 tries. Tap again to stop. A match slides in with cover, title and artist; if a library folder is set it asks **Download?**
-(Save / No, closes after 8 s) and saves the song like "Save songs" does (yt-dlp, m4a, tags from the match). No match shows
-"No match"; silence shows "Nothing playing" and sends nothing.
+## Identify a song (Update 24, free since Update 27)
 
-- **Setup:** tray > Music library > **Identify setup...**: paste your own AudD token (dashboard.audd.io). It is stored in
-  `config.json` as `auddToken`, never shown in the UI and never part of the repo. Without one the island says "Set up key".
-- **Free tier (checked at docs.audd.io):** the first 300 requests are free within 14 days of signup; after that it is paid.
-  The token `test` works for 10 requests a day. Auto mode spends requests, so keep an eye on it.
+The small round **Lemma logo** island (beside the main one while it is open) listens to what your PC plays, makes a
+fingerprint of about 15 seconds **on your PC** and asks [AcoustID](https://acoustid.org) (free, open) what it is.
+**Tap** = listen once (a thin arc shows the time, rings follow the loudness). **Hold** = auto mode: it listens again every
+30 s to 90 s, shows an **AUTO** mark the whole time, and stops by itself after 20 tries. Tap again to stop. A match slides in
+with title, artist and album; if a library folder is set it asks **Download?** (Save / No, closes after 8 s) and saves the song
+like "Save songs" does (yt-dlp, m4a, tags from the match). No match shows "No match"; silence shows "Nothing playing".
+
+- **Setup:** tray > Music library > **Identify setup...**: paste your free AcoustID key (acoustid.org/new-application). It is
+  stored in `config.json` as `acoustidKey`, never shown in the UI and never part of the repo. Without one the island says
+  "Set up key". The same key is used by "Name this file".
+- **It is an experiment.** AcoustID's index holds fingerprints of whole recordings, so a short clip from the middle of a
+  song may not match, and a mix of other sounds lowers the chance. The player must also report the track's length (Spotify
+  and most browsers do; if not, the island says "Track length unknown"). Each try writes the player, the position in the
+  song, the length and AcoustID's best score to `identify.log` in `%APPDATA%\lemma`, so you can see what works.
 - **Tray > Identify song** works while the island is hidden: the island appears, listens, shows the result and goes away.
   There is no hotkey for identifying itself (on purpose). Tray > Appearance > **Identify island** (`"identifyIsland"`) hides the button.
-- **Privacy:** identifying uploads about 10 seconds of the audio your PC is playing to AudD, nothing else. Nothing is sent
-  without a tap, a hold or the tray item. `identify.log` in `%APPDATA%\lemma` lists what happened (never the token).
+- **Privacy:** only the fingerprint (a short code) and the track length are sent, never the audio. Nothing is sent without a
+  tap, a hold or the tray item. An `auddToken` left in an old `config.json` is ignored (AudD was removed).
 
 ## Cover art
 
@@ -470,6 +481,8 @@ When the player gives no cover (typical for local files in VLC), Lemma fetches o
    [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API) + [Cover Art Archive](https://wiki.musicbrainz.org/Cover_Art_Archive/API).
    A hit is saved **in the library** (with no library folder: as `Song.jpg` next to the music file, cache folder if that
    isn't writable). Existing images are never overwritten.
+
+**Web players (browsers, YouTube, YouTube Music):** a browser's own thumbnail is often just the browser's logo, so for these players Lemma searches the album art first (the same web sources, with the title tidied: "(Official Video)", "[HD]" and "Artist - Topic" are removed and "Artist - Song" is split). When nothing is found the island shows the **lemon** instead of the thumbnail. Ctrl+Alt+R searches again. Turning covers off in the tray keeps the player's own thumbnail. Plain YouTube videos rarely have album art, so they mostly show the lemon.
 
 Notes:
 - A cover the player provides (embedded art, Spotify, browsers) always wins; the web is only asked when there is none.

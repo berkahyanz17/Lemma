@@ -1,7 +1,7 @@
 import { motion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useAccent } from "../hooks/useAccent";
-import { useCover } from "../hooks/useCover";
+import { useArt } from "../hooks/useArt";
 import { useLyricIndex, useLyrics } from "../hooks/useLyrics";
 import { useMedia } from "../hooks/useMedia";
 import { useSettings } from "../hooks/useSettings";
@@ -28,8 +28,7 @@ export default function FullLyrics() {
     document.documentElement.dataset.theme = settings.theme;
   }, [settings.theme]);
 
-  const webCover = useCover(state.trackKey);
-  const art = state.art ?? (settings.covers ? webCover : null);
+  const { art, shown: artShown } = useArt(state, settings.covers);
   const colours = useAccent(art);
 
   const fetched = useLyrics(state.trackKey);
@@ -110,7 +109,7 @@ export default function FullLyrics() {
       </button>
 
       <header className="fl-head">
-        <Art src={art} size={64} radius={12} />
+        <Art src={artShown} size={64} radius={12} />
         <div className="fl-meta">
           <div className="fl-title">{state.title || "Nothing playing"}</div>
           <div className="fl-artist">{state.artist || state.album || ""}</div>

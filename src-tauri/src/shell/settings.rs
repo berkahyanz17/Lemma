@@ -186,10 +186,7 @@ pub struct Config {
     pub queue_island: bool,
     /// The Identify island (Lemma logo) beside the main one.
     pub identify_island: bool,
-    /// The user's own AudD token (Identify setup). Never sent to the UI, never written to the repo.
-    #[serde(skip)]
-    pub audd_token: Option<String>,
-    /// The user's own AcoustID application key (Identify setup), for naming local files. Same rules as the AudD token.
+    /// The user's own AcoustID application key (Identify setup), for naming files and for Identify. Never sent to the UI, never written to the repo.
     #[serde(skip)]
     pub acoustid_key: Option<String>,
     /// The island ignores the mouse and fades to half while the cursor is over it.
@@ -218,7 +215,6 @@ impl Default for Config {
             up_next: true,
             queue_island: true,
             identify_island: true,
-            audd_token: None,
             acoustid_key: None,
             click_through: false,
             theme: Theme::Default,
@@ -277,9 +273,6 @@ impl Config {
         if let Some(b) = v.get("identifyIsland").and_then(Value::as_bool) {
             c.identify_island = b;
         }
-        if let Some(t) = v.get("auddToken").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()) {
-            c.audd_token = Some(t.to_string());
-        }
         if let Some(t) = v.get("acoustidKey").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()) {
             c.acoustid_key = Some(t.to_string());
         }
@@ -327,7 +320,6 @@ impl Config {
             ("upNext", json!(self.up_next)),
             ("queueIsland", json!(self.queue_island)),
             ("identifyIsland", json!(self.identify_island)),
-            ("auddToken", self.audd_token.as_ref().map_or(Value::Null, |t| json!(t))),
             ("acoustidKey", self.acoustid_key.as_ref().map_or(Value::Null, |t| json!(t))),
             ("clickThrough", json!(self.click_through)),
             ("theme", json!(self.theme.key())),
@@ -644,24 +636,6 @@ mod tests {
             seen.push(s);
         }
         assert_eq!(seen, vec![(true, true), (false, true), (true, false), (false, false), (true, true)]);
-    }
-
-    #[test]
-    fn the_token_is_saved_cleared_and_kept_out_of_the_ui_json() {
-        let path = tmp("audd");
-        let s = Settings::from_path(Some(path.clone()));
-        assert_eq!(s.get().audd_token, None);
-        assert!(s.get().identify_island);
-        s.update(|c| c.audd_token = Some("abc".into()));
-        let again = Settings::from_path(Some(path.clone())).get();
-        assert_eq!(again.audd_token.as_deref(), Some("abc"));
-        let ui = serde_json::to_string(&again).unwrap();
-        assert!(!ui.contains("abc") && !ui.contains("audd"), "the UI never sees the token: {ui}");
-        assert!(ui.contains("identifyIsland"));
-        s.update(|c| c.audd_token = None);
-        let v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        assert!(v.get("auddToken").is_none(), "cleared means the key is removed");
-        assert_eq!(Config::from_json(&json!({"auddToken": "  "})).audd_token, None);
     }
 
     #[test]

@@ -14,6 +14,7 @@
 //!
 //! Every lookup is written to `%APPDATA%\lemma\covers.log`.
 
+pub mod clean;
 pub mod coverwork;
 
 use std::collections::HashSet;

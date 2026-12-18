@@ -6,18 +6,19 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use base64::Engine;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::download::ytdlp::Song;
-use crate::identify::audd::{self, Fail, Match};
+use crate::fingerprint::acoustid::{self, Fail, Found as Named};
+use crate::fingerprint::fingerprint;
 use crate::identify::pace::{self, Outcome};
 use crate::lyrics::lrc::append_log;
+use crate::media::MediaHandle;
 use crate::shell::settings::Settings;
 
-/// How long one listening lasts.
-const LISTEN_SECS: f32 = 10.0;
+/// How long one listening lasts (AcoustID likes at least 10 s; longer is more likely to match).
+const LISTEN_SECS: f32 = 15.0;
 /// How long a result stays on the island.
 const MATCH_SHOWN: Duration = Duration::from_secs(12);
 const PROMPT_SHOWN: Duration = Duration::from_secs(8);
@@ -46,7 +47,7 @@ pub struct Found {
     pub title: String,
     pub artist: String,
     pub album: String,
-    /// `data:` URL of the cover, when AudD had one.
+    /// Always empty: AcoustID gives no cover (kept so the UI type is unchanged).
     pub art: Option<String>,
 }
 
@@ -57,8 +58,8 @@ impl Default for State {
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
-/// The last match with its cover bytes, for "Download?".
-static LAST: Mutex<Option<(Match, Option<Vec<u8>>)>> = Mutex::new(None);
+/// The last match, for "Download?".
+static LAST: Mutex<Option<Named>> = Mutex::new(None);
 
 fn current() -> State {
     STATE.lock().map(|s| s.clone().unwrap_or_default()).unwrap_or_default()
@@ -83,11 +84,6 @@ fn log(msg: &str) {
     if let Some(dir) = crate::shell::paths::app_dir() {
         append_log(&dir.join("identify.log"), msg);
     }
-}
-
-fn data_url(bytes: &[u8]) -> String {
-    let mime = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) { "image/png" } else { "image/jpeg" };
-    format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
 /// Sleep up to `d`, waking early when cancelled. Returns false when it was cancelled.
@@ -125,10 +121,13 @@ fn record(_app: &AppHandle, _gen: u64) -> Result<(Vec<f32>, usize, u32), String>
     Err("listening to the system audio needs Windows".into())
 }
 
-/// One listening and one question to AudD. Sets the phases; the caller decides what comes after.
+/// One listening and one question to AcoustID. Sets the phases; the caller decides what comes after.
+///
+/// An experiment: AcoustID's index holds fingerprints of whole recordings, so a short clip from the
+/// middle of a song may not match. Every try writes the player, the position, the length and the
+/// best score to `identify.log`, so the first real results show what works.
 fn once(app: &AppHandle, gen: u64) -> Outcome {
-    let token = app.state::<Settings>().get().audd_token;
-    let Some(token) = token else {
+    let Some(key) = app.state::<Settings>().get().acoustid_key else {
         set(app, |s| {
             s.phase = "nokey";
             s.message = "Set up key".into();
@@ -141,6 +140,8 @@ fn once(app: &AppHandle, gen: u64) -> Outcome {
         s.found = None;
         s.prompt = false;
     });
+    let media = app.state::<MediaHandle>();
+    let (track, player, length_s, pos_s) = media.snapshot();
     let (samples, channels, rate) = match record(app, gen) {
         Ok(r) => r,
         Err(e) => {
@@ -156,30 +157,53 @@ fn once(app: &AppHandle, gen: u64) -> Outcome {
         return Outcome::Silent;
     }
     if crate::identify::wav::is_silent(&samples) {
-        log("nothing audible; nothing sent");
+        log("nothing audible; nothing fingerprinted");
         set(app, |s| {
             s.phase = "error";
             s.message = "Nothing playing".into();
         });
         return Outcome::Silent;
     }
+    let tag = format!("{} at {pos_s}s of {length_s}s", if player.is_empty() { "unknown player" } else { &player });
+    if media.snapshot().0 != track {
+        log(&format!("{tag}: the song changed while listening"));
+        set(app, |s| {
+            s.phase = "error";
+            s.message = "The song changed".into();
+        });
+        return Outcome::Failed;
+    }
+    if length_s == 0 {
+        // AcoustID asks for the length of the whole recording, which only the player can tell us.
+        log(&format!("{tag}: the player gives no track length"));
+        set(app, |s| {
+            s.phase = "error";
+            s.message = "Track length unknown".into();
+        });
+        return Outcome::Failed;
+    }
     set(app, |s| s.phase = "matching");
-    let wav = crate::identify::wav::prepare(&samples, channels, rate);
-    match audd::recognize(audd::ENDPOINT, &token, &wav) {
-        Ok(Some(m)) => {
-            log(&format!("match: {} - {}", m.artist, m.title));
-            let art = m.artwork.as_deref().and_then(audd::fetch_artwork);
+    let pcm = crate::identify::wav::to_i16(&samples);
+    let print = match fingerprint(&pcm, rate, channels as u32) {
+        Ok(p) => p,
+        Err(e) => {
+            log(&format!("{tag}: {e}"));
+            set(app, |s| {
+                s.phase = "error";
+                s.message = "Clip too short".into();
+            });
+            return Outcome::Failed;
+        }
+    };
+    match acoustid::lookup_detail(acoustid::ENDPOINT, &key, length_s, &print) {
+        Ok((Some(m), score)) => {
+            log(&format!("{tag}: match {} - {} (score {score:.2})", m.artist, m.title));
             let cfg = app.state::<Settings>().get();
             let can_save = crate::library::downloaded_dir(cfg.library_root.as_deref()).is_some();
-            let found = Found {
-                title: m.title.clone(),
-                artist: m.artist.clone(),
-                album: m.album.clone(),
-                art: art.as_deref().map(data_url),
-            };
+            let found = Found { title: m.title.clone(), artist: m.artist.clone(), album: m.album.clone(), art: None };
             crate::library::batchrun::tooltip(app, &format!("Lemma: {} - {}", m.artist, m.title));
             if let Ok(mut last) = LAST.lock() {
-                *last = Some((m, art));
+                *last = Some(m);
             }
             set(app, |s| {
                 s.phase = "match";
@@ -188,8 +212,8 @@ fn once(app: &AppHandle, gen: u64) -> Outcome {
             });
             Outcome::Matched
         }
-        Ok(None) => {
-            log("no match");
+        Ok((None, score)) => {
+            log(&format!("{tag}: no sure match (best score {score:.2})"));
             set(app, |s| {
                 s.phase = "nomatch";
                 s.message = "No match".into();
@@ -197,18 +221,18 @@ fn once(app: &AppHandle, gen: u64) -> Outcome {
             Outcome::NoMatch
         }
         Err(Fail::Blocked(why)) => {
-            log(&format!("blocked: {why}"));
+            log(&format!("{tag}: blocked: {why}"));
             set(app, |s| {
                 s.phase = "error";
-                s.message = why;
+                s.message = "AcoustID refused the key".into();
             });
             Outcome::Blocked
         }
         Err(Fail::Other(why)) => {
-            log(&format!("failed: {why}"));
+            log(&format!("{tag}: failed: {why}"));
             set(app, |s| {
                 s.phase = "error";
-                s.message = "Can't reach AudD".into();
+                s.message = "Can't reach AcoustID".into();
             });
             Outcome::Failed
         }
@@ -295,37 +319,24 @@ pub fn identify_state() -> State {
     current()
 }
 
-/// Whether a token is saved (the token itself never goes to the UI).
-#[tauri::command]
-pub fn identify_token_set(settings: tauri::State<'_, Settings>) -> bool {
-    settings.get().audd_token.is_some()
-}
-
-/// Save the token typed in "Identify setup". Empty clears it. Returns the reason when refused.
-#[tauri::command]
-pub fn identify_token_save(app: AppHandle, token: String) -> Option<String> {
-    let t = token.trim().to_string();
-    if t.chars().any(char::is_whitespace) || t.len() > 200 {
-        return Some("That doesn't look like a token.".into());
-    }
-    app.state::<Settings>().update(|c| c.audd_token = (!t.is_empty()).then_some(t));
+/// The user saved an AcoustID key: leave the "Set up key" prompt.
+pub fn key_saved(app: &AppHandle) {
     if current().phase == "nokey" {
-        set(&app, |s| *s = State::default());
+        set(app, |s| *s = State::default());
     }
-    None
 }
 
 /// "Download?" answered yes: save the matched song with yt-dlp (like the Save songs toggle, but asked for).
 #[tauri::command]
 pub fn identify_download(app: AppHandle) {
-    let Some((m, cover)) = LAST.lock().ok().and_then(|l| l.clone()) else { return };
+    let Some(m) = LAST.lock().ok().and_then(|l| l.clone()) else { return };
     set(&app, |s| {
         s.prompt = false;
         s.message = "Saving...".into();
     });
     let gen = GEN.load(Ordering::SeqCst);
     idle_later(&app, gen, Duration::from_secs(3));
-    let song = Song { title: m.title, artist: m.artist, duration_s: 0, album: m.album, cover };
+    let song = Song { title: m.title, artist: m.artist, duration_s: 0, album: m.album, cover: None };
     let _ = std::thread::Builder::new().name("identify-save".into()).spawn(move || {
         let note = |msg: String| {
             if let Some(dir) = crate::shell::paths::app_dir() {

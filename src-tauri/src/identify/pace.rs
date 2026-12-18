@@ -1,5 +1,5 @@
-//! How auto mode paces itself. Every request counts against the user's AudD quota, so auto mode
-//! waits between tries and gives up after a while instead of listening forever. Pure.
+//! How auto mode paces itself. AcoustID is free, but auto mode is still polite: it waits between
+//! tries and gives up after a while instead of listening (and asking) forever. Pure.
 
 use std::time::Duration;
 
@@ -20,7 +20,7 @@ pub enum Outcome {
     Silent,
     /// Network trouble.
     Failed,
-    /// Needs the user (no token, token refused, quota used up): trying again can't help.
+    /// Needs the user (no key, key refused): trying again can't help.
     Blocked,
 }
 

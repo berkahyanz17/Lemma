@@ -18,7 +18,7 @@ use windows::{
     Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED},
 };
 
-use crate::media::model::{choose_session, extra_indices, Brief, Cmd, MediaState, Other, FOCUS_APP};
+use crate::media::model::{choose_session, extra_indices, session_keys, Brief, Cmd, MediaState, Other, FOCUS_KEY};
 
 /// Stop re-trying the cover art fetch after this many polls for one track.
 const MAX_ART_TRIES: u32 = 25;
@@ -49,7 +49,7 @@ impl Reader {
     }
 
     /// The session to show (the one picked on an extra island, else Windows' current one) and the others.
-    fn sessions(&mut self) -> (Option<Session>, Vec<Session>) {
+    fn sessions(&mut self) -> (Option<(Session, String)>, Vec<(Session, String)>) {
         if self.manager.is_none() {
             self.manager = SessionManager::RequestAsync().and_then(|op| op.get()).ok();
         }
@@ -66,27 +66,30 @@ impl Reader {
         }
         let apps: Vec<String> = list.iter().map(app_of).collect();
         let current_app = current.as_ref().map(app_of);
-        let focus = FOCUS_APP.lock().ok().and_then(|f| f.clone());
-        if focus.as_ref().is_some_and(|f| !apps.contains(f)) {
+        let keys = session_keys(&apps);
+        let focus = FOCUS_KEY.lock().ok().and_then(|f| f.clone());
+        if focus.as_ref().is_some_and(|f| !keys.contains(f)) {
             // The session that was picked is gone: Windows' choice applies again.
-            if let Ok(mut f) = FOCUS_APP.lock() {
+            if let Ok(mut f) = FOCUS_KEY.lock() {
                 *f = None;
             }
         }
-        let shown = choose_session(&apps, current_app.as_deref(), focus.as_deref()).unwrap_or(0);
+        let shown = choose_session(&keys, &apps, current_app.as_deref(), focus.as_deref()).unwrap_or(0);
         let chosen = list.remove(shown);
-        (Some(chosen), list)
+        let mut keys = keys;
+        let shown_key = keys.remove(shown);
+        (Some((chosen, shown_key)), list.into_iter().zip(keys).collect())
     }
 
     fn session(&mut self) -> Option<Session> {
-        self.sessions().0
+        self.sessions().0.map(|(s, _)| s)
     }
 
     /// The other sessions that are playing, as extra islands.
-    fn others(&mut self, sessions: &[Session], shown: &MediaState) -> Vec<Other> {
-        let items: Vec<(Brief, MediaProps)> = sessions
+    fn others(&mut self, sessions: &[(Session, String)], shown: &MediaState) -> Vec<Other> {
+        let items: Vec<(Brief, MediaProps, String)> = sessions
             .iter()
-            .filter_map(|s| {
+            .filter_map(|(s, session_key)| {
                 let props = s.TryGetMediaPropertiesAsync().and_then(|op| op.get()).ok()?;
                 let playing = s
                     .GetPlaybackInfo()
@@ -99,10 +102,10 @@ impl Reader {
                     artist: props.Artist().map(|t| t.to_string()).unwrap_or_default(),
                     playing,
                 };
-                Some((brief, props))
+                Some((brief, props, session_key.clone()))
             })
             .collect();
-        let briefs: Vec<Brief> = items.iter().map(|(b, _)| b.clone()).collect();
+        let briefs: Vec<Brief> = items.iter().map(|(b, _, _)| b.clone()).collect();
         let picked = extra_indices(&briefs, Some((shown.app.as_str(), shown.title.as_str(), shown.artist.as_str())));
         if self.other_art.len() > 24 {
             self.other_art.clear();
@@ -110,14 +113,14 @@ impl Reader {
         picked
             .into_iter()
             .map(|i| {
-                let (b, props) = &items[i];
-                let key = format!("{}\u{1}{}\u{1}{}", b.app, b.title, b.artist);
-                let entry = self.other_art.entry(key).or_insert((None, 0));
+                let (b, props, session_key) = &items[i];
+                let art_key = format!("{}\u{1}{}\u{1}{}", b.app, b.title, b.artist);
+                let entry = self.other_art.entry(art_key).or_insert((None, 0));
                 if entry.0.is_none() && entry.1 < 5 {
                     entry.1 += 1;
                     entry.0 = read_thumbnail(props);
                 }
-                Other { kind: "system".into(), app: b.app.clone(), title: b.title.clone(), artist: b.artist.clone(), art: entry.0.clone() }
+                Other { kind: "system".into(), app: b.app.clone(), title: b.title.clone(), artist: b.artist.clone(), art: entry.0.clone(), key: session_key.clone() }
             })
             .collect()
     }
@@ -143,7 +146,7 @@ impl Reader {
     /// Read the current state of the active media session.
     pub fn read(&mut self) -> MediaState {
         let (chosen, rest) = self.sessions();
-        let Some(session) = chosen else {
+        let Some((session, session_key)) = chosen else {
             self.forget_track();
             return MediaState::default();
         };
@@ -194,6 +197,7 @@ impl Reader {
             position_ms,
             duration_ms,
             art: self.art.clone(),
+            key: session_key,
             ..Default::default()
         };
         state.others = self.others(&rest, &state);

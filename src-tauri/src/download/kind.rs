@@ -8,7 +8,7 @@ pub const MAX_SECS: u64 = 15 * 60;
 
 /// A browser, or a web app a browser installed (those get an opaque all-caps id such as
 /// "5WE5HL6CLOBETOPE53DF5KG3V4" as their media-session id).
-fn is_web(app: &str) -> bool {
+pub fn is_web(app: &str) -> bool {
     let id = app.to_lowercase();
     BROWSERS.iter().any(|b| id.contains(b))
         || (app.len() >= 16 && app.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()))

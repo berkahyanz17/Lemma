@@ -108,8 +108,9 @@ export interface Arrangement {
   tick: number;
 }
 
-const RANK: Record<string, number> = { main: 0, queue: 1, identify: 2 };
-const rank = (id: string) => RANK[id] ?? 9;
+const RANK: Record<string, number> = { queue: 1, identify: 2 };
+/** Players (`p:<key>`, the one on show first as it is listed first) come before the queue and identify. */
+const rank = (id: string) => (id.startsWith("p:") ? 0 : RANK[id] ?? 9);
 const inRankOrder = (ids: string[]) => ids.every((id, i) => i === 0 || rank(ids[i - 1]) <= rank(id));
 
 /**

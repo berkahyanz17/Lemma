@@ -239,6 +239,7 @@ impl Vlc {
             volume: st.volume,
             up_next: Vec::new(),
             others: Vec::new(),
+            key: "VLC#0".into(),
             file: self.file.clone(),
         })
     }

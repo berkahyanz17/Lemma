@@ -48,11 +48,13 @@ pub struct Other {
     pub title: String,
     pub artist: String,
     pub art: Option<String>,
+    /// Stable id of the player (`session_keys`): what `media_focus` takes and the UI keeps its island by.
+    pub key: String,
 }
 
 impl Other {
     pub fn from_state(s: &MediaState, kind: &str) -> Self {
-        Self { kind: kind.into(), app: s.app.clone(), title: s.title.clone(), artist: s.artist.clone(), art: s.art.clone() }
+        Self { kind: kind.into(), app: s.app.clone(), title: s.title.clone(), artist: s.artist.clone(), art: s.art.clone(), key: s.key.clone() }
     }
 }
 
@@ -68,15 +70,27 @@ pub struct Brief {
     pub playing: bool,
 }
 
-/// The session the user picked on an extra island (by app id); the reader follows it instead of
-/// Windows' own choice for as long as it exists.
-pub static FOCUS_APP: Mutex<Option<String>> = Mutex::new(None);
+/// The session the user picked (by `session_keys` key); the reader follows it instead of Windows'
+/// own choice for as long as it exists.
+pub static FOCUS_KEY: Mutex<Option<String>> = Mutex::new(None);
 
-/// Which of the sessions (by app id) to show: the one asked for, else Windows' current one, else
-/// the first. `None` when there are none.
-pub fn choose_session(apps: &[String], current: Option<&str>, focus: Option<&str>) -> Option<usize> {
-    let find = |name: Option<&str>| name.and_then(|n| apps.iter().position(|a| a == n));
-    find(focus).or_else(|| find(current)).or(if apps.is_empty() { None } else { Some(0) })
+/// A stable key per session: the app id plus the number of earlier sessions of the same app, so two
+/// browser tabs are told apart ("chrome.exe#0", "chrome.exe#1") and a key survives a change of title.
+/// (The order Windows lists sessions in decides the numbers.)
+pub fn session_keys(apps: &[String]) -> Vec<String> {
+    apps.iter()
+        .enumerate()
+        .map(|(i, a)| format!("{a}#{}", apps[..i].iter().filter(|x| *x == a).count()))
+        .collect()
+}
+
+/// Which of the sessions to show: the one asked for (by key), else Windows' current one (by app id,
+/// the first session of that app), else the first. `None` when there are none.
+pub fn choose_session(keys: &[String], apps: &[String], current: Option<&str>, focus: Option<&str>) -> Option<usize> {
+    focus
+        .and_then(|k| keys.iter().position(|x| x == k))
+        .or_else(|| current.and_then(|n| apps.iter().position(|a| a == n)))
+        .or(if apps.is_empty() { None } else { Some(0) })
 }
 
 /// Which sessions get an extra island: playing, with a title, not the one on show (same app, title
@@ -128,6 +142,8 @@ pub struct MediaState {
     pub up_next: Vec<String>,
     /// Other players that are playing too (other Windows sessions, VLC while another one is on show).
     pub others: Vec<Other>,
+    /// Stable id of the player on show (`session_keys`; "VLC#0" for VLC), empty when nothing is active.
+    pub key: String,
     /// Local file being played (VLC only). Lyrics are saved beside it. Not sent to the UI.
     #[serde(skip)]
     pub file: Option<PathBuf>,
@@ -169,6 +185,7 @@ impl MediaState {
             volume,
             up_next,
             others,
+            key,
             file,
         } = self;
         *active == other.active
@@ -179,6 +196,7 @@ impl MediaState {
             && *volume == other.volume
             && *up_next == other.up_next
             && *others == other.others
+            && *key == other.key
             && *file == other.file
             && *title == other.title
             && *artist == other.artist
@@ -286,15 +304,31 @@ mod tests {
         Brief { app: app.into(), title: title.into(), artist: "a".into(), playing }
     }
 
+    fn strings(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
     #[test]
     fn the_asked_for_session_wins_then_windows_choice_then_the_first() {
-        let apps: Vec<String> = ["spotify", "chrome", "edge"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(choose_session(&apps, Some("chrome"), None), Some(1));
-        assert_eq!(choose_session(&apps, Some("chrome"), Some("edge")), Some(2));
-        assert_eq!(choose_session(&apps, Some("chrome"), Some("gone")), Some(1), "a vanished pick falls back");
-        assert_eq!(choose_session(&apps, None, None), Some(0));
-        assert_eq!(choose_session(&apps, Some("unknown"), None), Some(0));
-        assert_eq!(choose_session(&[], Some("chrome"), None), None);
+        let apps = strings(&["spotify", "chrome", "edge"]);
+        let keys = session_keys(&apps);
+        assert_eq!(choose_session(&keys, &apps, Some("chrome"), None), Some(1));
+        assert_eq!(choose_session(&keys, &apps, Some("chrome"), Some("edge#0")), Some(2));
+        assert_eq!(choose_session(&keys, &apps, Some("chrome"), Some("gone#0")), Some(1), "a vanished pick falls back");
+        assert_eq!(choose_session(&keys, &apps, None, None), Some(0));
+        assert_eq!(choose_session(&keys, &apps, Some("unknown"), None), Some(0));
+        assert_eq!(choose_session(&[], &[], Some("chrome"), None), None);
+    }
+
+    #[test]
+    fn two_tabs_of_one_browser_get_their_own_keys_and_can_be_picked() {
+        let apps = strings(&["chrome.exe", "Spotify.exe", "chrome.exe", "chrome.exe"]);
+        let keys = session_keys(&apps);
+        assert_eq!(keys, strings(&["chrome.exe#0", "Spotify.exe#0", "chrome.exe#1", "chrome.exe#2"]));
+        assert_eq!(choose_session(&keys, &apps, Some("chrome.exe"), Some("chrome.exe#2")), Some(3));
+        assert_eq!(choose_session(&keys, &apps, Some("chrome.exe"), Some("chrome.exe#1")), Some(2));
+        // Windows' own choice only knows the app, so it resolves to that app's first session.
+        assert_eq!(choose_session(&keys, &apps, Some("chrome.exe"), None), Some(0));
     }
 
     #[test]
@@ -322,7 +356,7 @@ mod tests {
     fn a_change_in_the_others_counts_as_a_change() {
         let a = MediaState::default();
         let mut b = a.clone();
-        b.others.push(Other { kind: "vlc".into(), app: "VLC".into(), title: "t".into(), artist: "".into(), art: None });
+        b.others.push(Other { kind: "vlc".into(), app: "VLC".into(), title: "t".into(), artist: "".into(), art: None, key: "VLC#0".into() });
         assert!(!a.same_except_position(&b));
     }
 

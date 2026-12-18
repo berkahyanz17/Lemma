@@ -1,4 +1,4 @@
-# Lemma: current state (v0.26)
+# Lemma: current state (v0.29)
 
 Windows "dynamic island" media overlay. Tauri 2 (Rust + WebView2), React 19 + TypeScript + Vite + Motion.
 Repo: github.com/berkahyanz17/Lemma. CI publishes a release on every push to `main` (version = `VERSION` + run number).
@@ -7,7 +7,9 @@ Repo: github.com/berkahyanz17/Lemma. CI publishes a release on every push to `ma
 
 - Name VLC files (v0.26): Symphonia decode + rusty-chromaprint fingerprint, AcoustID lookup, saved in names.json, tray row and auto pass for untagged files.
 - Other players (v0.25): one small island per extra playing media session (`MediaState.others`), click = `media_focus`, up to 3.
-- Identify island (v0.24): tap/hold, AudD with the user's own token (`auddToken`), on-demand WASAPI loopback, tray Identify song and Identify setup..., Download? after a match, Ctrl+Alt+I cycles both island toggles.
+- Full-screen lyrics follow the theme; web-player covers are searched (title tidied by `cover/clean.rs`), lemon fallback, Ctrl+Alt+R retries (v0.29).
+- Other players (v0.28): stable keys (`app#n`), part of the arrangement, the centre player is switched to (`media_focus(kind, key)`); Identify island uses the lemon icon (`src/assets/lemma-lemon.png`).
+- Identify (v0.27): AudD removed; the clip is fingerprinted on the PC and AcoustID gets only the fingerprint (experiment, results in identify.log). Island from v0.24: tap/hold, on-demand WASAPI loopback, tray Identify song and Identify setup..., Download? after a match, Ctrl+Alt+I cycles both island toggles.
 - Islands (v0.23): Up next island for VLC (`queueIsland`, Ctrl+Alt+I), layouts Centre/Left/Right/Row/Staggered V/Fan (Ctrl+Alt+A), arrangement Ctrl+Alt+N (`lib/arrange.ts`, `hooks/useArrangement.ts`), canvas 860x290, hit rects per island.
 - Follows Windows media sessions and VLC (web interface); shows synced/plain lyrics (LRCLIB), cover art, live equalizer.
 - Island modes: hidden, compact (with clock), peek, expanded, lyrics, notice, setup panels.

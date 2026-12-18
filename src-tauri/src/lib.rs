@@ -68,8 +68,6 @@ pub fn run() {
             identify::identifyrun::identify_start,
             identify::identifyrun::identify_stop,
             identify::identifyrun::identify_state,
-            identify::identifyrun::identify_token_set,
-            identify::identifyrun::identify_token_save,
             identify::identifyrun::identify_download,
             identify::identifyrun::identify_dismiss,
             shell::overlay::arrange_single,

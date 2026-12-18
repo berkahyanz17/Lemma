@@ -30,7 +30,8 @@ const DEMO_STATE: MediaState = {
   repeat: "off",
   volume: 100,
   upNext: ["Second Song", "Third Song", "A Fourth Song With A Rather Long Name"],
-  others: [{ kind: "system", app: "chrome.exe", title: "lofi hip hop radio", artist: "Lofi Girl", art: null }],
+  others: [{ kind: "system", app: "chrome.exe", title: "lofi hip hop radio", artist: "Lofi Girl", art: null, key: "chrome.exe#0" }],
+  key: "VLC#0",
 };
 
 const NEXT_REPEAT = { off: "all", all: "one", one: "off" } as const;

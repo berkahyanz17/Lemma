@@ -7,7 +7,8 @@ import { appLabel, Art, Controls, upNextOf, type Toggles, Equalizer, LyricsBlock
 import { usePersisted } from "../hooks/usePersisted";
 import { useClock } from "../hooks/useClock";
 import { useAccent } from "../hooks/useAccent";
-import { useCover } from "../hooks/useCover";
+import { useArt } from "../hooks/useArt";
+import { isWebPlayer, LEMON } from "../lib/web";
 import { useLyricIndex, useLyrics } from "../hooks/useLyrics";
 import { useArrangement } from "../hooks/useArrangement";
 import { useHotkeys } from "../hooks/useHotkeys";
@@ -175,8 +176,7 @@ export default function Lemma() {
   useEffect(() => {
     document.documentElement.dataset.theme = settings.theme;
   }, [settings.theme]);
-  const webCover = useCover(state.trackKey);
-  const art = state.art ?? (settings.covers ? webCover : null);
+  const { art, shown: artShown } = useArt(state, settings.covers);
   const accent = useAccent(art);
 
   const fetched = useLyrics(state.trackKey);
@@ -220,9 +220,7 @@ export default function Lemma() {
     : setupOpen
     ? setupKind === "fix"
       ? "fix"
-      : setupKind === "identify"
-        ? "keys"
-        : "setup"
+      : "setup"
     : notice && !(active && (hovering || pinned))
       ? "notice"
       : !active
@@ -246,21 +244,52 @@ export default function Lemma() {
   const identifyBusy = identify.phase !== "idle" || identify.auto;
   const identifyOn = settings.identifyIsland || identifyBusy;
   const grouped = mode === "expanded" || mode === "lyrics";
-  const allIds = ["main", ...(queueOn ? ["queue"] : []), ...(identifyOn ? ["identify"] : [])];
+  // Every playing player is an island with a stable id (`p:<key>`, the key survives a change of title), and
+  // they take part in the arrangement like the others: whichever player comes to the centre is switched to
+  // (the main island then shows it). `mainRing` is the island of the player on show.
+  const mainKeyId = `p:${state.key || "main"}`;
+  const [pending, setPending] = useState<string | null>(null);
+  const mainRing = pending ?? mainKeyId;
+  const otherId = (o: Other) => `p:${o.key}`;
+  const room = Math.max(0, 5 - 1 - (queueOn ? 1 : 0) - (identifyOn ? 1 : 0));
+  // While a switch is under way the player that was on show is not in `others` yet: keep its island so the order holds.
+  const leaving: Other[] =
+    pending !== null && pending !== mainKeyId && state.active && state.playing
+      ? [{ kind: state.app === "VLC" ? "vlc" : "system", app: state.app, title: state.title, artist: state.artist, art: state.art, key: state.key }]
+      : [];
+  const others = [...leaving, ...(state.others ?? [])].filter((o) => otherId(o) !== mainRing).slice(0, room);
+  const allIds = [mainRing, ...(queueOn ? ["queue"] : []), ...(identifyOn ? ["identify"] : []), ...others.map(otherId)];
   const arrangement = useArrangement(allIds);
-  arrangeRef.current = () => (allIds.length < 2 ? void call("arrange_single") : arrangement.arrange());
-  // Other players that are playing: one small island each, out beside the others while the main one is open.
-  // They are not part of the arrangement (they always sit on the outside), and a click brings one to the main island.
-  const otherId = (o: Other) => `other:${o.app}|${o.title}|${o.artist}`;
-  const others = state.others ?? [];
-  const isShown = (id: string) => id.startsWith("other:") ? grouped : (id === "main" ? mode !== "hidden" : id === "queue" ? queueOn && grouped : identifyOn && (grouped || identifyBusy));
+  // A player in the centre is the one that plays: ask for it when the user moved it there.
+  const switchTo = (next: { order: string[] }) => {
+    const id = next.order[0];
+    const o = id?.startsWith("p:") && id !== mainRing ? others.find((x) => otherId(x) === id) : undefined;
+    if (!o) return;
+    setPending(id);
+    void call("media_focus", { kind: o.kind, key: o.key });
+  };
+  arrangeRef.current = () => (allIds.length < 2 ? void call("arrange_single") : switchTo(arrangement.arrange()));
+  useEffect(() => {
+    if (pending === null) return;
+    if (pending === mainKeyId) return setPending(null);
+    const t = window.setTimeout(() => setPending(null), 2500);
+    return () => window.clearTimeout(t);
+  }, [pending, mainKeyId]);
+  // When the player on show changes by itself (Windows picked another) and it was in the centre, the new one takes the centre.
+  const prevMain = useRef(mainKeyId);
+  useEffect(() => {
+    const was = prevMain.current;
+    prevMain.current = mainKeyId;
+    if (was !== mainKeyId && arrangement.order[0] === was) arrangement.bring(mainKeyId);
+  }, [mainKeyId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const isShown = (id: string) => id.startsWith("p:") ? (id === mainRing ? mode !== "hidden" : grouped) : id === "queue" ? queueOn && grouped : identifyOn && (grouped || identifyBusy);
   const identifyView_ = identifyView(identify);
   // A match takes the centre while it is on show (the others step aside as small islands).
   const resultUp = identifyView_ === "result" || identifyView_ === "question";
-  const shown = [...arrangement.order, ...others.map(otherId)].filter(isShown);
+  const shown = arrangement.order.filter(isShown);
   const list = resultUp && shown.includes("identify") ? ["identify", ...shown.filter((id) => id !== "identify")] : shown;
-  const centre = list[0] ?? "main";
-  const mainMode: Mode = grouped && list.length > 1 && centre !== "main" ? "mini" : mode;
+  const centre = list[0] ?? mainRing;
+  const mainMode: Mode = grouped && list.length > 1 && centre !== mainRing ? "mini" : mode;
   const queueBig = centre === "queue";
 
   const modeRef = useRef<Mode>(mode);
@@ -284,7 +313,7 @@ export default function Lemma() {
 
   // Where each island goes in the canvas (slot 0 of `list` is the big one in the middle).
   const boxOf = (id: string) =>
-    id === "main" ? SIZE[mainMode] : id.startsWith("other:") ? SIZE.mini : id === "queue" ? (queueBig ? QUEUE_SIZE.big : QUEUE_SIZE.mini) : IDENTIFY_SIZE[identifyView_];
+    id === mainRing ? SIZE[mainMode] : id.startsWith("p:") ? SIZE.mini : id === "queue" ? (queueBig ? QUEUE_SIZE.big : QUEUE_SIZE.mini) : IDENTIFY_SIZE[identifyView_];
   const boxes = list.map(boxOf);
   const spots = place(settings.align, boxes);
   const away = { x: (CANVAS.w - SIZE.compact.w) / 2, y: TOP, scale: 1, rotate: 0, z: 0, opacity: 1 };
@@ -292,7 +321,7 @@ export default function Lemma() {
 
   // Tell the native side where the islands are going to be: one mouse region each. A main island that
   // is only idle-hidden keeps its (invisible) spot, so hovering it still brings it back.
-  const mainHot = active || mode === "setup" || mode === "fix" || mode === "keys" || mode === "notice";
+  const mainHot = active || mode === "setup" || mode === "fix" || mode === "notice";
   const rects = list.map((_, k) => hitOf(spots[k], boxes[k], spots[k].y <= SIZE.compact.h, settings.align === "fan" && k > 0));
   if (mainHot && mode === "hidden") rects.push(hitOf(place(settings.align, [SIZE.hidden])[0], SIZE.hidden, true));
   const rectsKey = JSON.stringify(rects);
@@ -326,7 +355,7 @@ export default function Lemma() {
   };
 
   // Ask the native side for live audio levels only while they can be seen.
-  const wantViz = settings.visualizer && state.playing && mainMode !== "hidden" && mainMode !== "setup" && mainMode !== "fix" && mainMode !== "keys" && mainMode !== "notice" && mainMode !== "mini";
+  const wantViz = settings.visualizer && state.playing && mainMode !== "hidden" && mainMode !== "setup" && mainMode !== "fix" && mainMode !== "notice" && mainMode !== "mini";
   useEffect(() => {
     void call("set_viz", { on: wantViz });
     return () => void call("set_viz", { on: false });
@@ -380,7 +409,7 @@ export default function Lemma() {
       transition: { default: { ...SPRING, delay: role === "out" ? 0.04 : 0 }, opacity: { duration: 0.2 } },
     };
   };
-  const mainLook = lookOf("main", SIZE[mainMode]);
+  const mainLook = lookOf(mainRing, SIZE[mainMode]);
   const queueLook = lookOf("queue", queueBig ? QUEUE_SIZE.big : QUEUE_SIZE.mini, !list.includes("queue"));
   const identifyLook = lookOf("identify", IDENTIFY_SIZE[identifyView_], !list.includes("identify"));
   if (hidden) mainLook.animate.y -= 8;
@@ -424,12 +453,12 @@ export default function Lemma() {
             transition={look.transition}
             onPointerEnter={() => setOver(true)}
             onPointerLeave={() => setOver(false)}
-            onClick={() => void call("media_focus", { kind: o.kind, app: o.app })}
+            onClick={() => switchTo(arrangement.bring(id))}
             title={`${o.title}${o.artist ? " - " + o.artist : ""}: click to show this player`}
           >
             <Layer show w={SIZE.mini.w} h={SIZE.mini.h}>
               <div className="row mini">
-                <Art src={o.art} size={40} radius={12} />
+                <Art src={isWebPlayer(o.app) ? LEMON : o.art} size={40} radius={12} />
                 <div className="meta">
                   <div className="title">{o.title}</div>
                   <div className="artist">{o.artist || appLabel(o.app)}</div>
@@ -469,7 +498,7 @@ export default function Lemma() {
         animate={mainLook.animate}
         style={{ zIndex: mainLook.zIndex }}
         transition={mainLook.transition}
-        onClick={mainMode === "mini" ? () => arrangement.bring("main") : undefined}
+        onClick={mainMode === "mini" ? () => arrangement.bring(mainRing) : undefined}
         onPointerEnter={() => setOver(true)}
         onPointerMove={armHint}
         onPointerLeave={() => {
@@ -492,7 +521,7 @@ export default function Lemma() {
         )}
         <Layer show={mainMode === "mini"} w={SIZE.mini.w} h={SIZE.mini.h}>
           <div className="row mini">
-            <Art src={art} size={40} radius={12} />
+            <Art src={artShown} size={40} radius={12} />
             <div className="meta">
               <div className="title">{state.title || "Unknown title"}</div>
               <div className="artist">{state.artist || appLabel(state.app)}</div>
@@ -502,7 +531,7 @@ export default function Lemma() {
 
         <Layer show={mainMode === "compact"} w={SIZE.compact.w} h={SIZE.compact.h}>
           <div className="row compact">
-            <Art src={art} size={24} radius={8} />
+            <Art src={artShown} size={24} radius={8} />
             {settings.clock && <span className="clock">{clock}</span>}
             {status}
           </div>
@@ -510,7 +539,7 @@ export default function Lemma() {
 
         <Layer show={mainMode === "peek"} w={SIZE.peek.w} h={SIZE.peek.h}>
           <div className="row peek">
-            <Art src={art} size={46} radius={14} />
+            <Art src={artShown} size={46} radius={14} />
             <div className="meta">
               <div className="title">{state.title || "Unknown title"}</div>
               {curLyric ? (
@@ -524,7 +553,7 @@ export default function Lemma() {
         </Layer>
 
         <Layer show={mainMode === "expanded"} w={SIZE.expanded.w} h={SIZE.expanded.h}>
-          <Expanded media={media} controls={controls} running={mainMode === "expanded"} art={art} toggles={toggles} vlcLink={vlcLink} onSetup={openSetup} showUpNext={settings.upNext} />
+          <Expanded media={media} controls={controls} running={mainMode === "expanded"} art={artShown} toggles={toggles} vlcLink={vlcLink} onSetup={openSetup} showUpNext={settings.upNext} />
         </Layer>
 
         <Layer show={mainMode === "lyrics"} w={SIZE.lyrics.w} h={SIZE.lyrics.h}>
@@ -532,7 +561,7 @@ export default function Lemma() {
             media={media}
             controls={controls}
             running={mainMode === "lyrics"}
-            art={art}
+            art={artShown}
             toggles={toggles}
             vlcLink={vlcLink}
             onSetup={openSetup}
@@ -574,9 +603,6 @@ export default function Lemma() {
         <Layer show={mainMode === "setup"} w={SIZE.setup.w} h={SIZE.setup.h}>
           {setupOpen && setupKind === "library" ? <LibrarySetup onClose={() => setSetupOpen(false)} /> : null}
           {setupOpen && setupKind === "vlc" ? <VlcSetup link={vlcLink} onClose={() => setSetupOpen(false)} /> : null}
-        </Layer>
-
-        <Layer show={mainMode === "keys"} w={SIZE.keys.w} h={SIZE.keys.h}>
           {setupOpen && setupKind === "identify" ? <IdentifySetup onClose={() => setSetupOpen(false)} /> : null}
         </Layer>
 

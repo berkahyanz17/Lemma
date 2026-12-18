@@ -1,11 +1,10 @@
-/* Full-screen lyrics (window "lyrics"). Always light text on a dark, cover-coloured background,
-   whatever the theme, so the tokens are set again here. */
+/* Full-screen lyrics (window "lyrics"). It follows the chosen theme: the text colours are the theme's own
+   tokens (themes.css, set on <html> by data-theme), the background is --fl-bg below, one per theme. */
 .fl {
-  --fg: 255 255 255;
-  --ink: #fff;
-  --on-ink: #000;
-  --accent-keep: 100%;
-  --accent-use: var(--accent);
+  --accent-use: color-mix(in srgb, var(--accent) var(--accent-keep), #000);
+  --fl-bg:
+    radial-gradient(120% 90% at 20% 0%, color-mix(in srgb, var(--accent, #3a3a44) 20%, #0a0a0d) 0%, transparent 70%),
+    linear-gradient(180deg, #121216, #050506 95%);
   position: fixed;
   inset: 0;
   display: flex;
@@ -14,11 +13,45 @@
   padding: 5vh 6vw 4vh;
   gap: 3vh;
   color: var(--ink);
-  background:
-    radial-gradient(120% 90% at 20% 0%, color-mix(in srgb, var(--accent-base, #3a3a44) 100%, #000) 0%, transparent 70%),
-    linear-gradient(180deg, color-mix(in srgb, var(--accent-base, #2a2a32) 60%, #000), #050506 95%);
+  background: var(--fl-bg);
   overflow: hidden;
   user-select: none;
+}
+/* One background per theme (the pill colours of themes.css, stretched over the screen). */
+[data-theme="mint"] .fl {
+  --fl-bg:
+    radial-gradient(120% 90% at 20% 0%, #f2fff8 0%, transparent 70%),
+    linear-gradient(180deg, #d6f1e3, #b4e0c8 95%);
+}
+[data-theme="glossy"] .fl {
+  --fl-bg:
+    linear-gradient(180deg, rgb(255 255 255 / 0.1), transparent 45%),
+    linear-gradient(180deg, #2b2e36 0%, #101216 55%, #000 100%);
+}
+[data-theme="vibrant"] .fl {
+  --fl-bg:
+    radial-gradient(120% 90% at 20% 0%, color-mix(in srgb, var(--accent-base, #3a1730) 100%, #000) 0%, transparent 70%),
+    linear-gradient(180deg, color-mix(in srgb, var(--accent-base, #3a1730) 60%, #000), #050506 95%);
+}
+[data-theme="rose"] .fl {
+  --fl-bg:
+    radial-gradient(120% 90% at 20% 0%, #6b3150 0%, transparent 70%),
+    linear-gradient(180deg, #4a2134, #240f1b 95%);
+}
+[data-theme="midnight"] .fl {
+  --fl-bg:
+    radial-gradient(120% 90% at 20% 0%, #1b2547 0%, transparent 70%),
+    linear-gradient(180deg, #0b1230, #04061a 95%);
+}
+[data-theme="ocean"] .fl {
+  --fl-bg:
+    radial-gradient(120% 90% at 20% 0%, #0e4a58 0%, transparent 70%),
+    linear-gradient(180deg, #08343f, #031b23 95%);
+}
+[data-theme="ember"] .fl {
+  --fl-bg:
+    radial-gradient(120% 90% at 20% 0%, #3a1b0e 0%, transparent 70%),
+    linear-gradient(180deg, #24100a, #0c0403 95%);
 }
 .fl.idle { cursor: none; }
 .fl button { cursor: pointer; }
@@ -38,7 +71,7 @@
   color: rgb(var(--fg) / 0.7);
   transition: opacity 0.3s;
 }
-.fl-close:hover { background: rgb(var(--fg) / 0.18); color: #fff; }
+.fl-close:hover { background: rgb(var(--fg) / 0.18); color: var(--ink); }
 .fl.idle .fl-close { opacity: 0; }
 
 .fl-head {

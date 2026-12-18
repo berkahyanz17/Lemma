@@ -22,6 +22,8 @@ export interface MediaState {
   upNext: string[];
   /** Other players that are playing too: each gets a small island. */
   others: Other[];
+  /** Stable id of the player on show ("VLC#0", "chrome.exe#1"), empty when nothing is active. */
+  key: string;
 }
 
 /** A player that is playing besides the one on show. `kind` is "system" (another Windows session) or "vlc". */
@@ -31,6 +33,8 @@ export interface Other {
   title: string;
   artist: string;
   art: string | null;
+  /** Stable id of the player (survives a change of title); what `media_focus` takes. */
+  key: string;
 }
 
 /** Off, repeat the playlist, repeat the current track. */
@@ -104,6 +108,7 @@ export const EMPTY_STATE: MediaState = {
   volume: 0,
   upNext: [],
   others: [],
+  key: "",
 };
 
 /** How VLC's web interface answered last (see `useVlcLink`). */

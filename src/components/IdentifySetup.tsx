@@ -1,40 +1,31 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 import { call } from "../lib/bridge";
 
-/** The AudD token (identify what plays) and the AcoustID key (name VLC files), without editing config.json by hand. */
+/** The free AcoustID key, without editing config.json by hand. Identify and "Name this file" both use it. */
 export function IdentifySetup({ onClose }: { onClose: () => void }) {
-  const [token, setToken] = useState("");
-  const [saved, setSaved] = useState(false);
   const [key, setKey] = useState("");
-  const [keySaved, setKeySaved] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [problem, setProblem] = useState("");
   const [done, setDone] = useState(false);
 
   useEffect(() => {
-    void call<boolean>("identify_token_set").then((s) => setSaved(Boolean(s)));
-    void call<boolean>("acoustid_key_set").then((s) => setKeySaved(Boolean(s)));
+    void call<boolean>("acoustid_key_set").then((s) => setSaved(Boolean(s)));
   }, []);
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    // Only the field that was typed in is sent, so saving one never clears the other.
-    let refused: string | null = null;
-    if (token !== "") {
-      refused = (await call<string | null>("identify_token_save", { token })) ?? null;
-      if (refused == null) {
-        setSaved(token.trim() !== "");
-        setToken("");
-      }
+    // Saving with nothing typed does nothing, so a stray Enter can never remove the key.
+    if (key === "") {
+      setProblem("Nothing typed to save.");
+      return;
     }
-    if (refused == null && key !== "") {
-      refused = (await call<string | null>("acoustid_key_save", { key })) ?? null;
-      if (refused == null) {
-        setKeySaved(key.trim() !== "");
-        setKey("");
-      }
+    const refused = (await call<string | null>("acoustid_key_save", { key })) ?? null;
+    setProblem(refused ?? "");
+    if (refused == null) {
+      setSaved(key.trim() !== "");
+      setKey("");
+      setDone(true);
     }
-    setProblem(refused ?? (token === "" && key === "" ? "Nothing typed to save." : ""));
-    if (refused == null && (token !== "" || key !== "")) setDone(true);
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape") onClose();
@@ -51,27 +42,10 @@ export function IdentifySetup({ onClose }: { onClose: () => void }) {
         </button>
       </div>
       <ol className="steps">
-        <li>Identify what plays: AudD token (free trial, then paid).</li>
-        <li>Name VLC files: free AcoustID key (acoustid.org).</li>
-        <li>Paste and Save. A single space removes one.</li>
+        <li>Make a free key at acoustid.org/new-application.</li>
+        <li>Paste it here and press Save. A single space removes it.</li>
+        <li>Lemma sends only a fingerprint of the sound, never the audio.</li>
       </ol>
-      <div className="fields">
-        <label className="grow">
-          Token
-          <input
-            type="password"
-            value={token}
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={saved ? "A token is saved" : "AudD API token"}
-            onChange={(e) => setToken(e.target.value)}
-            aria-label="AudD API token"
-          />
-        </label>
-        <button type="submit" className="save">
-          Save
-        </button>
-      </div>
       <div className="fields">
         <label className="grow">
           AcoustID key
@@ -80,14 +54,17 @@ export function IdentifySetup({ onClose }: { onClose: () => void }) {
             value={key}
             autoComplete="off"
             spellCheck={false}
-            placeholder={keySaved ? "A key is saved" : "AcoustID application key"}
+            placeholder={saved ? "A key is saved" : "AcoustID application key"}
             onChange={(e) => setKey(e.target.value)}
             aria-label="AcoustID application key"
           />
         </label>
+        <button type="submit" className="save">
+          Save
+        </button>
       </div>
-      <div className={problem ? "status bad" : saved || keySaved ? "status good" : "status bad"} role="status">
-        {problem || (done ? "Saved." : `${saved ? "Token saved" : "No token"}, ${keySaved ? "key saved" : "no key"}.`)}
+      <div className={problem ? "status bad" : saved ? "status good" : "status bad"} role="status">
+        {problem || (done ? "Saved." : saved ? "A key is saved." : "No key yet.")}
       </div>
     </form>
   );

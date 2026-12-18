@@ -20,7 +20,7 @@ use crate::download::kind;
 use crate::download::ytdlp::Song;
 use crate::lyrics::lrc::Query;
 use crate::library::schedule::Msg;
-use crate::media::model::{choose_source, Cmd, MediaState, Other, Source, FOCUS_APP, MAX_OTHERS, RETRY_EPOCH, VLC_RELOAD};
+use crate::media::model::{choose_source, Cmd, MediaState, Other, Source, FOCUS_KEY, MAX_OTHERS, RETRY_EPOCH, VLC_RELOAD};
 use crate::shell::settings::Settings;
 use crate::media::vlc::{Config as VlcConfig, Vlc};
 
@@ -50,6 +50,14 @@ impl MediaHandle {
     pub fn track(&self) -> Option<(String, String, Option<std::path::PathBuf>)> {
         let s = self.state.lock().ok()?;
         s.active.then(|| (s.title.clone(), s.artist.clone(), s.file.clone()))
+    }
+
+    /// The track on screen as (track key, player, length s, position s), taken at one instant.
+    pub fn snapshot(&self) -> (String, String, u64, u64) {
+        self.state
+            .lock()
+            .map(|s| (s.track_key.clone(), s.app.clone(), s.duration_ms / 1000, s.position_ms / 1000))
+            .unwrap_or_default()
     }
 
     /// Length in seconds of the track on screen (0 when unknown).
@@ -180,9 +188,11 @@ fn request_lyrics(tx: &mpsc::Sender<Msg>, s: &MediaState, last_id: &mut String) 
 /// to the web, so an embedded cover that arrives a moment late (VLC) isn't duplicated.
 const COVER_PATIENCE_POLLS: u32 = 3;
 
-/// Ask the cover worker about a track whose player gives no art, once per track.
+/// Ask the cover worker about a track whose player gives no art, once per track. A browser's own
+/// thumbnail is often just the browser's logo, so web players are always searched (the UI prefers the result).
 fn request_cover(tx: &mpsc::Sender<Msg>, s: &MediaState, last_id: &mut String, patience: &mut (String, u32)) {
-    if !s.active || s.title.is_empty() || s.art.is_some() {
+    let web = crate::download::kind::is_web(&s.app);
+    if !s.active || s.title.is_empty() || (s.art.is_some() && !web) {
         *patience = (String::new(), 0);
         return;
     }
@@ -199,10 +209,11 @@ fn request_cover(tx: &mpsc::Sender<Msg>, s: &MediaState, last_id: &mut String, p
         return;
     }
     *last_id = id;
+    let (title, artist) = if web { crate::cover::clean::clean(&s.title, &s.artist) } else { (s.title.clone(), s.artist.clone()) };
     let _ = tx.send(Msg::Show(Query {
         key: s.track_key.clone(),
-        title: s.title.clone(),
-        artist: s.artist.clone(),
+        title,
+        artist,
         album: s.album.clone(),
         duration_s: s.duration_ms / 1000,
         file: s.file.clone(),
@@ -467,15 +478,15 @@ pub fn vlc_save(port: u32, password: String) -> Option<String> {
     }
 }
 
-/// Bring one of the extra islands to the main one. `kind` is "vlc" or "system"; for a Windows
-/// session `app` is its id.
+/// Bring one of the other players to the main island. `kind` is "vlc" or "system"; for a Windows
+/// session `key` is its `session_keys` key (a browser tab is told from another tab of the same browser).
 #[tauri::command]
-pub fn media_focus(handle: State<'_, MediaHandle>, kind: String, app: String) {
+pub fn media_focus(handle: State<'_, MediaHandle>, kind: String, key: String) {
     if kind == "vlc" {
         handle.send(Cmd::SwitchSource);
     } else {
-        if let Ok(mut f) = FOCUS_APP.lock() {
-            *f = Some(app);
+        if let Ok(mut f) = FOCUS_KEY.lock() {
+            *f = Some(key);
         }
         handle.send(Cmd::ShowSystem);
     }

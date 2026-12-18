@@ -210,5 +210,7 @@ pub fn acoustid_key_save(app: AppHandle, key: String) -> Option<String> {
     if let Ok(mut t) = TRIED.lock() {
         *t = None;
     }
+    // A key arrived: the island's "Set up key" prompt has done its job.
+    crate::identify::identifyrun::key_saved(&app);
     None
 }

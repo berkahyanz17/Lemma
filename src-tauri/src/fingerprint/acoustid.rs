@@ -70,6 +70,12 @@ fn album_of(rec: &Value) -> String {
 
 /// Read AcoustID's JSON: `Ok(Some)` the best match, `Ok(None)` nothing sure enough.
 pub fn parse(v: &Value) -> Result<Option<Found>, Fail> {
+    parse_detail(v).map(|(found, _)| found)
+}
+
+/// Like `parse`, plus the best score AcoustID gave (even a weak one), so a miss can be logged with
+/// how close it came.
+pub fn parse_detail(v: &Value) -> Result<(Option<Found>, f64), Fail> {
     match v.get("status").and_then(Value::as_str) {
         Some("ok") => {}
         Some("error") => {
@@ -81,8 +87,10 @@ pub fn parse(v: &Value) -> Result<Option<Found>, Fail> {
         _ => return Err(Fail::Other("unexpected answer from AcoustID".into())),
     }
     let mut best: Option<Found> = None;
+    let mut top = 0.0f64;
     for r in v.get("results").and_then(Value::as_array).into_iter().flatten() {
         let score = r.get("score").and_then(Value::as_f64).unwrap_or(0.0);
+        top = top.max(score);
         if score < MIN_SCORE || best.as_ref().is_some_and(|b| b.score >= score) {
             continue;
         }
@@ -95,11 +103,16 @@ pub fn parse(v: &Value) -> Result<Option<Found>, Fail> {
             break;
         }
     }
-    Ok(best)
+    Ok((best, top))
 }
 
 /// Ask AcoustID. `endpoint` is `ENDPOINT` outside the tests.
 pub fn lookup(endpoint: &str, key: &str, duration_s: u64, fingerprint: &str) -> Result<Option<Found>, Fail> {
+    lookup_detail(endpoint, key, duration_s, fingerprint).map(|(found, _)| found)
+}
+
+/// `lookup` plus the best score seen.
+pub fn lookup_detail(endpoint: &str, key: &str, duration_s: u64, fingerprint: &str) -> Result<(Option<Found>, f64), Fail> {
     if key.trim().is_empty() {
         return Err(Fail::Blocked("no AcoustID key".into()));
     }
@@ -117,7 +130,7 @@ pub fn lookup(endpoint: &str, key: &str, duration_s: u64, fingerprint: &str) -> 
         .map_err(|e| Fail::Other(format!("can't reach AcoustID: {e}")))?;
     let text = resp.body_mut().read_to_string().map_err(|e| Fail::Other(format!("reading AcoustID's answer: {e}")))?;
     let json: Value = serde_json::from_str(&text).map_err(|e| Fail::Other(format!("bad JSON from AcoustID: {e}")))?;
-    parse(&json)
+    parse_detail(&json)
 }
 
 #[cfg(test)]
@@ -150,6 +163,14 @@ mod tests {
     }
 
     #[test]
+    fn the_best_score_is_reported_even_when_too_weak() {
+        let v = json!({"status":"ok","results":[{"score":0.42,"recordings":[{"title":"x"}]},{"score":0.61}]});
+        let (found, top) = parse_detail(&v).unwrap();
+        assert_eq!(found, None);
+        assert!((top - 0.61).abs() < 1e-9);
+    }
+
+    #[test]
     fn artists_are_joined_and_a_refused_key_is_blocked() {
         let v = json!({"status":"ok","results":[{"score":0.9,"recordings":[{"title":"T","artists":[
             {"name":"A","joinphrase":" feat. "},{"name":"B"}]}]}]});
@@ -175,9 +196,24 @@ mod tests {
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let mut s = stream.unwrap();
-                let mut buf = vec![0u8; 8192];
-                let n = s.read(&mut buf).unwrap_or(0);
-                *log.lock().unwrap() = String::from_utf8_lossy(&buf[..n]).to_string();
+                // Read until the whole body is in (headers and body can arrive separately).
+                let mut got: Vec<u8> = Vec::new();
+                let mut chunk = [0u8; 2048];
+                loop {
+                    let n = s.read(&mut chunk).unwrap_or(0);
+                    got.extend_from_slice(&chunk[..n]);
+                    let text = String::from_utf8_lossy(&got).to_string();
+                    let want = text
+                        .split("\r\n\r\n")
+                        .next()
+                        .and_then(|h| h.lines().find_map(|l| l.to_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0))))
+                        .unwrap_or(0);
+                    let have = text.split("\r\n\r\n").nth(1).map_or(0, str::len);
+                    if n == 0 || have >= want {
+                        break;
+                    }
+                }
+                *log.lock().unwrap() = String::from_utf8_lossy(&got).to_string();
                 let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
             }
         });

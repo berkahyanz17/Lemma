@@ -3,7 +3,7 @@ import { call, on } from "../lib/bridge";
 import { IDENTIFY_SIZE } from "../lib/layout";
 import type { IdentifyState } from "../lib/types";
 import { Art } from "./parts";
-import logo from "../assets/lemma-logo.png";
+import logo from "../assets/lemma-lemon.png";
 
 /** Which of the island's views the state calls for. */
 export function identifyView(s: IdentifyState): keyof typeof IDENTIFY_SIZE {
@@ -95,7 +95,7 @@ export function IdentifyText({ state, onSetup }: { state: IdentifyState; onSetup
     </>
   );
   return state.phase === "nokey" ? (
-    <button type="button" className="id-row" onClick={onSetup} title="Paste your AudD token to identify songs">
+    <button type="button" className="id-row" onClick={onSetup} title="Add your free AcoustID key to identify songs">
       {inner}
     </button>
   ) : (

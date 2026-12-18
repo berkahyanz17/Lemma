@@ -45,7 +45,7 @@ There is no local-only way to identify arbitrary songs (that needs a reference d
 **(a) Identify island**
 - Lemma-logo pill: tap = single identify (about 10 s), long press = auto mode with a visible AUTO mark (never listens silently).
 - Capture: on-demand WASAPI loopback (start, record, stop). Today capture runs only while the island is visible and playing.
-- Service: **AudD** through `ureq` (token + upload). ACRCloud needs HMAC-SHA1, which Lemma has no code for. Check AudD's current free-tier terms first.
+- (Replaced in Update 27: AudD removed, AcoustID instead.) Service was: **AudD** through `ureq` (token + upload). ACRCloud needs HMAC-SHA1, which Lemma has no code for. Check AudD's current free-tier terms first.
 - Token: each user pastes their own in tray > "Identify setup..." (like the VLC password form), stored in `config.json`. No token: pill says "Set up key".
 - Reachable while hidden: tray item **Identify song** at top level. It wakes the island into a listening state, shows the result, then hides. In fullscreen apps, show the result as a tray notification.
 - No hotkey for identify itself (deliberate, hotkey sprawl). Tray > Appearance > **Identify island** (`"identifyIsland"`, default on). **Ctrl+Alt+I** now cycles: both on, identify only, queue only, both off.
