@@ -224,14 +224,16 @@ export default function Lemma() {
     : notice && !(active && (hovering || pinned))
       ? "notice"
       : !active
-        ? "hidden"
+        ? settings.clickThrough
+          ? "compact"
+          : "hidden"
         : hovering || pinned
           ? hasLyrics
             ? "lyrics"
             : "expanded"
           : peek
             ? "peek"
-            : idle
+            : idle && !settings.clickThrough
               ? "hidden"
               : "compact";
 
@@ -367,7 +369,9 @@ export default function Lemma() {
     setSetupKind(kind);
     setSetupOpen(true);
   };
-  const status = state.playing ? <Equalizer playing /> : <PauseGlyph />;
+  // Click-through: the small island stays on as a quiet ornament (lemon, time, bars that rest when nothing plays).
+  const ornament = settings.clickThrough;
+  const status = ornament ? <Equalizer playing={active && state.playing} /> : state.playing ? <Equalizer playing /> : <PauseGlyph />;
   const controls = { toggle, next, prev, seek };
   // The player's own volume exists for VLC only.
   const isVlc = state.app === "VLC";
@@ -531,7 +535,7 @@ export default function Lemma() {
 
         <Layer show={mainMode === "compact"} w={SIZE.compact.w} h={SIZE.compact.h}>
           <div className="row compact">
-            <Art src={artShown} size={24} radius={8} />
+            <Art src={ornament ? LEMON : artShown} size={24} radius={8} />
             {settings.clock && <span className="clock">{clock}</span>}
             {status}
           </div>

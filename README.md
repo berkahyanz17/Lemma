@@ -400,6 +400,10 @@ European layouts Ctrl+Alt is AltGr, which can clash with typing characters; chan
   is shown when nothing plays). Tray > **Clock in the small island** (on by default, `"clock": false` in `config.json`
   turns it off). The format (12 or 24 hour) comes from the system language/region of WebView2; if it shows the wrong
   one, tell me and it can be forced.
+- **Clock island in click-through mode.** While click-through is on, the small island stays on screen even when
+  nothing plays or after the pause auto-hide: lemon logo on the left, the time, and the equalizer bars on the right,
+  which rest when nothing is playing. It is only an ornament (it can't be clicked). With click-through off nothing
+  changes. Hide it with Show / hide as usual.
 - **Click-through.** Tray > **Click-through (fades when hovered)** (off by default, `"clickThrough": true`). The whole
   island ignores the mouse, so clicks go to whatever is underneath, and while the cursor is over it the island fades
   to 50%. It does not open on hover in this mode. This is different from hiding it (Show / hide in the tray). Since
