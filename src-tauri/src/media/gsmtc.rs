@@ -62,7 +62,16 @@ impl Reader {
         };
         let current = manager.GetCurrentSession().ok();
         if list.is_empty() {
-            return (current, Vec::new());
+            return (
+                current.map(|s| {
+                    let id = s
+                        .SourceAppUserModelId()
+                        .map(|h| h.to_string())
+                        .unwrap_or_default();
+                    (s, id)
+                }),
+                Vec::new(),
+            );
         }
         let apps: Vec<String> = list.iter().map(app_of).collect();
         let current_app = current.as_ref().map(app_of);
