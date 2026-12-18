@@ -1,0 +1,39 @@
+# Lemma: current state (v0.26)
+
+Windows "dynamic island" media overlay. Tauri 2 (Rust + WebView2), React 19 + TypeScript + Vite + Motion.
+Repo: github.com/berkahyanz17/Lemma. CI publishes a release on every push to `main` (version = `VERSION` + run number).
+
+## What it does
+
+- Name VLC files (v0.26): Symphonia decode + rusty-chromaprint fingerprint, AcoustID lookup, saved in names.json, tray row and auto pass for untagged files.
+- Other players (v0.25): one small island per extra playing media session (`MediaState.others`), click = `media_focus`, up to 3.
+- Identify island (v0.24): tap/hold, AudD with the user's own token (`auddToken`), on-demand WASAPI loopback, tray Identify song and Identify setup..., Download? after a match, Ctrl+Alt+I cycles both island toggles.
+- Islands (v0.23): Up next island for VLC (`queueIsland`, Ctrl+Alt+I), layouts Centre/Left/Right/Row/Staggered V/Fan (Ctrl+Alt+A), arrangement Ctrl+Alt+N (`lib/arrange.ts`, `hooks/useArrangement.ts`), canvas 860x290, hit rects per island.
+- Follows Windows media sessions and VLC (web interface); shows synced/plain lyrics (LRCLIB), cover art, live equalizer.
+- Island modes: hidden, compact (with clock), peek, expanded, lyrics, notice, setup panels.
+- Full-screen lyrics window (Ctrl+Alt+V, island corner button, tray row): left-aligned column, brightness-only emphasis, click a line to seek.
+- VLC extras: shuffle, repeat (off / all / one), VLC volume, "Up next" (tray switch to turn it off).
+- Volume: mouse wheel over the island, hotkeys Ctrl+Alt+= / Ctrl+Alt+-, one-time "Scroll to change volume" hint.
+- 8 themes (Default, Mint, Glossy, Vibrant, Rose, Midnight, Deep Ocean, Ember); cover colour via k-means in OKLab.
+- Global hotkeys (Ctrl+Alt+ ...) for show/hide, pin, lyrics, media keys, timing, monitor, theme, quit (press twice).
+- Lemmabase library (lyrics/covers per artist and title, plus hand-picked songs from tray > Fix this song), optional song saving via yt-dlp (tagged m4a), self-update check, tray with grouped menus.
+
+## Delivered updates
+14 tray regroup + hotkey hints, 15 themes, 16 updater fix + release workflow, 17 VLC shuffle/repeat/volume,
+18 Up next + colour picker, 19 full-screen lyrics, 20 volume hint + hotkeys, 21 Up next switch + lyrics polish,
+22 stricter lyrics/cover matching + "Fix this song" + tags in saved m4a.
+
+## Verified here (Linux sandbox)
+Frontend builds (`npm run build`), 185 Rust logic tests pass in a scratch crate, rustfmt syntax check, browser screenshots, Node tests for colour and scroll maths.
+
+## Not verified (needs your Windows build)
+Everything Windows/Tauri-only: creating the full-screen window and its monitor placement, Esc focus, tray rows,
+hotkey registration (`=` and `-` on your layout), volume hotkeys, island notice, installer/updater, real covers and lyrics,
+the Fix this song form with the real LRCLIB and the tray row, and tagging a real yt-dlp m4a (tested on synthetic MP4 files only).
+If a build fails, paste the compiler output.
+
+## Working rules
+Plan first, build after "GO"/"yo"; two features per update; one full zip each; never commit or push for you; `CLAUDE.md` in the repo holds the details.
+
+## Next
+Updates 23 to 25 are planned (see `CLAUDE.md` Queued and `plans/UPDATES-22-25.md`), waiting for `GO`.

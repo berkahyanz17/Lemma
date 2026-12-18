@@ -1,0 +1,80 @@
+/* A small island is a button: a click brings it to the centre. */
+.pill.small {
+  cursor: pointer;
+}
+
+.queue {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+.queue.big {
+  padding: 14px 22px;
+  gap: 8px;
+}
+.q-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-weight: 600;
+  font-size: 14px;
+}
+.q-count {
+  font-size: 11px;
+  font-weight: 400;
+  color: rgb(var(--fg) / 0.45);
+}
+.q-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.q-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.q-num {
+  flex: none;
+  width: 14px;
+  text-align: right;
+  font-size: 11px;
+  color: rgb(var(--fg) / 0.4);
+  font-variant-numeric: tabular-nums;
+}
+.q-name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--dim);
+}
+.q-list li:first-child .q-name {
+  color: var(--ink);
+}
+.queue.mini {
+  padding: 0 16px;
+  gap: 1px;
+}
+.q-label {
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgb(var(--fg) / 0.45);
+}
+.q-first {
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.q-more {
+  font-size: 11px;
+  color: rgb(var(--fg) / 0.45);
+}

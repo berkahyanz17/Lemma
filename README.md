@@ -1,0 +1,499 @@
+# Lemma
+
+A dynamic-island style media overlay for Windows. Tauri 2 (Rust) + React + TypeScript + Motion.
+
+[![Download Lemma for Windows](https://img.shields.io/badge/Download-Lemma%20for%20Windows-f5c518?style=for-the-badge&logo=windows&logoColor=black)](https://github.com/berkahyanz17/Lemma/releases/latest/download/Lemma-latest.exe)
+[![Latest version](https://img.shields.io/github/v/release/berkahyanz17/Lemma?style=for-the-badge&label=latest&color=333)](https://github.com/berkahyanz17/Lemma/releases/latest)
+
+The button downloads the newest installer directly (no account needed). Windows SmartScreen shows "unknown
+publisher" once because the installer isn't code-signed: More info > Run anyway.
+
+> Lemma was called Island before. On first start it moves your old `%APPDATA%\island` folder (settings, VLC
+> password, lyrics and cover caches) to `%APPDATA%\lemma`, and an "Island" start-with-Windows entry is replaced by
+> a "Lemma" one. Uninstall the old Island first. `ISLAND_VLC_PASSWORD` still works next to `LEMMA_VLC_PASSWORD`.
+
+It follows whatever app Windows treats as the active media session (Spotify, browsers, Windows
+Media Player, ...) plus VLC through its web interface (VLC 3.x doesn't publish to Windows' media
+controls), and shows it in a pill pinned to the top centre of the primary monitor.
+
+## States
+
+| State | When |
+|---|---|
+| compact | something is playing: cover + equaliser |
+| peek | new track, or play/pause flipped: cover + title + artist for ~3.4 s |
+| expanded | cursor over the pill: cover, title, artist, seek bar, prev / play-pause / next; taller with three lyric lines when lyrics are available |
+| hidden | nothing playing, or paused for 6+ s (hover the top edge to bring it back) |
+
+Two small buttons sit beside the playback controls in the expanded view:
+- **Pin** (left): keeps the island open (expanded) instead of collapsing when the cursor leaves. It still hides when nothing is playing or a fullscreen app is running.
+- **Lyrics** (right, only on tracks that have lyrics): shows or hides the lyric lines, including the line in the peek.
+
+Both are remembered between runs (WebView `localStorage`).
+The first time you rest the cursor on the expanded island for about 2 s, a small hint says "Scroll to change volume"; it never shows again once you have used the wheel (`volumeHintSeen` in `config.json`; delete the key to see it again).
+
+Mouse wheel in the expanded view: over the **progress bar** it seeks (5 s per notch, up = forward);
+anywhere else on the island it changes the volume: **VLC's own volume** while VLC is the player (5% per notch, and a short "VLC volume 60%" shows), otherwise the **system volume** (the same as your keyboard's volume keys, so Windows shows its usual volume popup).
+
+With VLC as the player, a line **Up next: <title>** shows between the two times in the expanded and lyrics views (click it to skip ahead), and hovering **Next** lists the next three tracks. It is read from VLC's playlist once per track, and hidden while shuffle is on (the order is then unknown) or when the playing file isn't in the playlist. Tray > Appearance > **Show Up next (VLC)** turns it off (`"upNext": false`).
+
+**Full-screen lyrics:** the corner button in the expanded view (or the tray row, or Ctrl+Alt+V) opens a borderless full-screen window on the island's monitor: big lyrics that keep the current line in the middle, the cover colour as background, cover, title and artist on top, controls and progress below. Click a line to jump there, scroll to look around (it returns to the current line after 3 s), Esc, the × or Ctrl+Alt+V closes it. Plain lyrics scroll as a column. The window exists only while it is open.
+
+While VLC is the player, the expanded view also has a **shuffle** and a **repeat** button beside Previous and Next (lit when on). Repeat cycles off, repeat the playlist, repeat this song. They need VLC's web interface (see VLC setup); other players don't show them.
+
+A small **×** at the top right quits Lemma: the first click turns it into "Quit?", a second click within 3 s quits.
+
+The accent colour (equaliser, progress bar, active buttons) follows the cover: its dominant saturated colour, lightened to read on black. Colourless covers (greys, black and white) keep white.
+
+The overlay is click-through everywhere except over the pill, never takes focus, stays out of
+Alt-Tab and the taskbar, and hides itself while a fullscreen app or game is running.
+Tray icon (groups are one level deep, and each row shows its hotkey at the right):
+
+- **Show / hide Lemma**
+- **Identify song** (top level, works while the island is hidden)
+- **Appearance**: Layout, Arrange islands, Queue island (VLC), Identify island, Monitor, Clock in the small island, Show Up next (VLC), Click-through, Live equalizer
+- **Theme**: Default, Mint, Glossy, Vibrant (follows the cover), Rose, Midnight, Deep Ocean, Ember (check mark on the one in use), Next theme
+- **Control**: Play / pause, Previous, Next, Pin / unpin, Show / hide lyrics, Full-screen lyrics, Volume up, Volume down, Shuffle (VLC), Repeat (VLC)
+- **Lyrics timing**: earlier, later, reset
+- **Lyrics and covers**: Fetch lyrics, Fetch cover art, Retry for this track, **Fix this song...**, download lyrics / covers for the whole VLC playlist
+- **Music library**: Save playing Spotify / YouTube Music songs, Library folder..., VLC setup...
+- **System**: Start with Windows, Check for updates, Open logs folder
+- **Quit** (quits at once)
+
+Hover a button on the island for a moment and its name and hotkey show (for example "Keep open (Ctrl+Alt+P)").
+
+## Prerequisites (Windows)
+
+- Node.js 20+
+- Rust (stable, MSVC toolchain) and the "Desktop development with C++" workload from Visual Studio Build Tools
+- WebView2 runtime (already on Windows 11 and up-to-date Windows 10)
+
+## Run
+
+```powershell
+npm install
+npm run tauri dev       # dev build with hot reload
+npm run tauri build     # installer in src-tauri/target/release/bundle/nsis
+```
+
+`npm run dev` alone opens the UI in a normal browser with a fake track, which is handy for
+tweaking the animation without compiling Rust.
+
+## Install as a normal app
+
+`npm run tauri build` produces an installer at `src-tauri/target/release/bundle/nsis/Lemma_0.1.0_x64-setup.exe`
+(per-user install, no admin rights; it appears in Apps & features and can be uninstalled normally).
+The bare `lemma.exe` next to it also works on its own.
+
+No Rust toolchain on the machine? Push the project to GitHub: the **Build installer** workflow
+(`.github/workflows/build.yml`) builds it and publishes it under Releases (see Updates).
+
+Once installed:
+- Only one Lemma runs at a time; launching it again does nothing.
+- Tray icon > **Start with Windows** adds or removes it from your login items (`HKCU\...\Run`, no admin needed).
+- Config, logs and caches live in `%APPDATA%\lemma`, and your library (lyrics and covers) in the Lemmabase folder you choose on first launch, so both survive updates and uninstalls.
+- The installer isn't code-signed, so Windows SmartScreen shows "unknown publisher" once: More info > Run anyway.
+- Replace the placeholder icons with `npx tauri icon your-logo.png` before you build, if you care about the look.
+
+## Updates
+
+Every push to `main` builds an installer on GitHub and publishes it as the newest release (workflow
+`.github/workflows/build.yml`, README-only pushes are skipped). Nothing to set up: Lemma looks at
+`berkahyanz17/Lemma` by default (`"updateRepo": "owner/name"` in `%APPDATA%\lemma\config.json` points it at a fork).
+
+**Versions.** The version is the number in the `VERSION` file plus the build number: `VERSION` = `0.16` gives
+0.16.1, 0.16.2, ... (the build number is GitHub's run number, so it only grows). Edit `VERSION` to start a new
+series (the suggestion is: minor = the update number, so Update 17 means `0.17`). Local `npm run tauri build`
+builds still say 0.1.0, which is older than every published build.
+
+**Releases.** Each build publishes `Lemma_<version>_x64-setup.exe` (what the updater downloads) and
+`Lemma-latest.exe` (a fixed name, used by the download button), and deletes the older releases and their tags, so
+the Releases page only has the newest build.
+
+Then, 45 seconds after start and every 12 hours, Lemma asks GitHub for the latest release. If it is newer than the
+running version, the island says so and the tray item **System > Check for updates** turns into **Update to
+v0.16.7 (click to install)**; clicking it downloads the installer to your temp folder, starts it and quits Lemma so
+it can be replaced. The installer is only ever downloaded from `github.com/<repo>/releases/download/...`.
+
+Clicking **Check for updates** tells you the result on the island: *Lemma is up to date*, *Update vX available*,
+*No release published yet*, *Can't read the latest release*, or *Couldn't check for updates*. Every check, manual
+or automatic, is written to `%APPDATA%\lemma\update.log`. There are no signing keys involved, so the trust is
+GitHub's HTTPS plus your own repo; only point `updateRepo` at a repo you control.
+
+## VLC setup
+
+1. VLC > Tools > Preferences > Show settings: All > Interface > Main interfaces: tick **Web**.
+2. Same tree, Main interfaces > **Lua** > Lua HTTP > set a **Password**. Restart VLC.
+3. Tell Lemma the password: tray icon > **VLC setup...**, type the password (and the port if you changed it from
+   8080) and press Save. It is stored in `%APPDATA%\lemma\config.json` and used at once, no restart needed.
+   If VLC is running but rejects the password, Lemma also pops up a "VLC needs its password" hint (click it to
+   open the same form), and the player chip in the expanded view reads "VLC password?".
+
+   You can still edit the file by hand while Lemma is closed:
+
+   ```json
+   { "vlcPort": 8080, "vlcPassword": "your-password" }
+   ```
+
+   `LEMMA_VLC_PASSWORD` in the environment overrides the file (and so the form).
+
+Which source wins: the Windows media session wins ties. VLC takes over when it is playing and the
+system session isn't (or the system has nothing). When both are available, the expanded view shows a small
+player chip (e.g. `VLC ⇄`): click it to show the other player. Your choice holds for as long as that player is
+still there; when it closes, the automatic rule applies again. Lemma polls `127.0.0.1` only; if VLC isn't
+running, VLC is silently skipped. A wrong password is reported (hint above) but never blocks the other player.
+
+## Lyrics
+
+Synced lyrics come from [LRCLIB](https://lrclib.net) (free, no key). For each new track Lemma looks for:
+
+1. the **library**, `<your folder>\Lemmabase\lyrics\Artist - Title.lrc` (see "Library folder" below),
+2. a `.lrc` next to the music file (VLC only, the only source that gives a file path),
+3. the old cache in `%APPDATA%\lemma\lyrics`,
+4. otherwise it downloads from LRCLIB and saves it **in the library**. With no library folder chosen it saves
+   `Song.lrc` next to the music file as before, and if it can't write there (read-only folder, network drive) the
+   cache folder.
+
+A lookup that fails because of the network or LRCLIB is retried while the song is still playing (after 5 s, 20 s, 60 s
+and 3 min). While a VLC song plays, the next three songs in VLC's playlist are looked up in the background, so their
+lyrics and covers are already stored when they start.
+
+An existing `.lrc` is never overwritten, so you can fix or replace one by hand. Long current lines wrap onto a second line (ellipsis beyond two). Lines show in the peek view
+(under the title) and in the expanded view (previous / current / next).
+
+Notes:
+- Tags are often wrong (YouTube rips put the channel in the artist tag and the video title in the title and
+  album tags), so each song is tried as several readings, best first: the tags, the file name, and the title
+  tag on its own (it usually holds "Artist - Title"). Tags whose artist looks like a channel
+  ("... lyric", "... lirik", "official") are tried last. Upload junk like `(Official Lyric Video)`,
+  `(320 kbps)`, `| Lirik Lagu` and a trailing `Lyrics` is stripped first, and a free-text search handles both
+  `Artist - Title` and `Title - Artist`. A search hit must be within 3 s of the track's length **and be the same
+  song**: the title has to match (a live, remix, acoustic, karaoke or sped-up version counts as another song) and so
+  does the artist, and a hit on the album the player reports wins over one that isn't, so a bare title like
+  `Best Part.mp3` can't pick up a different song with the same name. The cover lookup is just as strict: another
+  artist's cover version, or a live version, is never taken. YouTube videos in a browser rarely match.
+  Wrong anyway? Use **Fix this song** (see "Whole library and retries").
+- **Nothing showing? Read `%APPDATA%\lemma\lyrics.log`.** Every track gets a few lines: what it was looked up
+  as, each request and its result, and the reason for a miss (`not found`, or `NETWORK/SERVER ERROR: ...`).
+  No log file at all means the old build is still running.
+- Only synced lyrics are used; if LRCLIB only has plain text, nothing is shown.
+- Optional keys in `%APPDATA%\lemma\config.json`: `"lyrics": false` turns the feature (and all lookups) off;
+  `"lyricsOffsetMs": 500` delays the lyrics by 500 ms (negative shows them earlier). The tray menu changes these live
+  and saves them here (your VLC keys are left alone), so editing the file by hand is only needed while Lemma is closed.
+- A song LRCLIB doesn't have is asked about once per run, not on every poll.
+
+## Layout
+
+```
+src/                     React UI
+  main.tsx               entry point
+  components/
+    Lemma.tsx            state machine + morphing pill (Motion springs)
+    parts.tsx            cover art, equaliser, progress bar, controls
+    VlcSetup.tsx, LibrarySetup.tsx, FixSong.tsx  VLC password hint / library folder / "Fix this song" forms
+    ErrorBoundary.tsx    remounts the UI after a render error
+  hooks/
+    useMedia.ts          subscribes to the native media state
+    useLyrics.ts         lyrics for the current track + which line is current (timer-based, no per-frame polling)
+    useCover.ts          web cover for the current track when the player has none
+    useSettings.ts       live settings from the tray
+    useAccent.ts         accent colour from the cover (canvas, 24x24 sample; see lib/accent.ts)
+    useClock.ts, useVlcLink.ts, usePersisted.ts
+  lib/
+    bridge.ts            invoke/listen wrappers (no-ops outside Tauri)
+    layout.ts            pill sizes per state, hit-test rect  <- tweak sizes here
+    types.ts, accent.ts
+    viz.ts               shared listener for live equaliser levels
+  styles/                index.css imports base, rows, equalizer, expanded, lyrics, controls, setup, themes (per-theme colours)
+src-tauri/src/           one folder per feature; a folder's mod.rs is its main file
+  lib.rs                 module list and Tauri command registration
+  shell/                 the app around the island
+    overlay.rs           placement, click-through hit testing, tray, hotkey actions
+    win32.rs             overlay window styles (and focus on/off for the setup form), fullscreen detection, hotkey calls
+    startup.rs           single-instance lock, start-with-Windows (Run key)
+    settings.rs          live settings in config.json (tray changes are saved without touching other keys; has tests)
+    paths.rs, crash.rs   %APPDATA%\lemma; panic hook + UI error sink -> crash.log
+  media/                 where the music comes from
+    mod.rs               media thread: poll both sources, emit on change, Tauri commands
+    model.rs             shared state/command types
+    gsmtc.rs             Windows media session reader + playback commands (WinRT)
+    vlc.rs               VLC source over its HTTP interface, incl. playlist listing (std-only client, has tests)
+    demo.rs              fake media source for non-Windows builds
+  lyrics/
+    mod.rs               lyrics worker thread: lookups off the media thread, pushes results to the UI
+    lrc.rs               LRC parser, LRCLIB client (ureq), save-beside-file / cache logic (has tests)
+    fit.rs               "is this hit the same song?" (title, version, artist), shared with cover/ (pure, tested)
+  cover/
+    mod.rs               cover art lookup: iTunes, MusicBrainz/CAA, save-beside-file / cache (has tests)
+    coverwork.rs         cover worker thread, mirrors lyrics/mod.rs
+  library/               Lemmabase folder and the background lookups
+    mod.rs               Lemmabase paths (pure, tested)
+    librarycmd.rs        library folder commands and the folder picker
+    picks.rs, fixcmd.rs  songs picked by hand (picks.json, pure and tested) and the "Fix this song" commands
+    schedule.rs          lookup queue: current track first, back-off retries
+    batch.rs, batchrun.rs  playlist batch loop (progress, stop) and its background runner
+  download/              saving streamed songs
+    mod.rs               when a download starts (pure, tested)
+    kind.rs              which items are streamed songs
+    ytdlp.rs, sha256.rs  yt-dlp driver, checksum-verified install (tested with stubs and a mock server)
+    tags.rs              writes title/artist/album/cover into the saved m4a (std-only MP4 writer, tested)
+    downloadrun.rs       download worker (tray tooltip, downloads.log)
+  viz/                   equaliser
+    mod.rs               audio -> equaliser bands: FFT, smoothing (pure, has tests)
+    wasapi.rs            system audio capture (WASAPI loopback), runs only while needed
+    vizrun.rs            capture thread + `viz://bands` events, `set_viz` from the UI
+  hotkeys/               hotkey combos, defaults and display text (pure, tested); hotkeyrun.rs is the Windows registration; commands.rs tells the UI the active keys
+  update/                updater.rs (GitHub Releases check, version compare, installer download; has tests), updaterun.rs (schedule + tray item)
+```
+
+## How it fits together
+
+- `media/mod.rs` polls the media session every 400 ms on its own thread and emits `media://state` only
+  when the track, play state or cover changes, or the position jumps (a seek). Between events the UI
+  extrapolates the progress bar itself.
+- The window is a fixed transparent 480x270 canvas. `shell/overlay.rs` tracks the cursor and toggles
+  click-through depending on whether it is inside the pill's rectangle (reported by the UI via
+  `set_hit_rects`, one rectangle per island), and sends `lemma://over` so the UI knows when to expand.
+- The cursor check reads the cursor and window rectangle straight from Win32 and ticks every 16 ms only
+  when the cursor is within ~120 px of the pill (60 ms otherwise, 250 ms when there is no media), so the
+  idle cost is near zero. VLC is skipped for 2 s after any failed request instead of being retried every poll.
+- If you change the canvas size, change it in both `shell/overlay.rs` (`CANVAS_W/H`, now 860x290) and `src/lib/layout.ts`.
+
+## Plain-text lyrics
+
+When LRCLIB has no synced (timed) lyrics for a song under any reading of its name, but does have plain lyrics for the
+right song (same length check as synced ones), Lemma shows those instead, as a scrollable block in the big view. They
+have no timing, so nothing follows the song: scroll with the mouse wheel (over the text the wheel scrolls instead of
+changing the volume; elsewhere in the big view it still changes the volume). Synced lyrics always win: plain ones are
+used only when no reading finds synced lyrics. They come from the same LRCLIB responses, so there are no extra
+requests.
+
+Plain lyrics are saved as `Artist - Title.txt` in `Lemmabase\lyrics` (or in `%APPDATA%\lemma\lyrics` without a library
+folder), never next to your music files. A saved `.txt` is reused offline and is not re-checked for synced lyrics; delete
+it if you want Lemma to look for synced ones again. The small island's one-line lyric is not shown for plain lyrics.
+
+## Library folder
+
+Where Lemma keeps what it downloads. On first launch (after installing) Lemma asks for a folder, for example
+`E:\Music Arch`, with a Browse button. Inside it Lemma creates:
+
+```
+E:\Music Arch\Lemmabase\lyrics\Artist - Title.lrc
+E:\Music Arch\Lemmabase\covers\Artist - Title.jpg
+```
+
+Files are named by artist and title, not by where the music file is, so the same song is reused wherever it lives and
+is looked up offline from then on. Change the folder any time from the tray: **Library folder...** (stored as
+`"libraryRoot"` in `config.json`; the old `Lemmabase` stays where it was, nothing is moved or deleted). Skipping the
+question keeps the previous behaviour (files next to the music, cache in `%APPDATA%\lemma`). Lyrics and covers already
+next to your music files, or in the old cache, are still read; they are just not copied into Lemmabase. If the library
+folder is unreachable (an unplugged drive), Lemma falls back to the old places until it is back, and never creates the
+folder itself.
+
+## Spotify and YouTube Music
+
+**Lyrics.** Spotify and YouTube Music show up in the Windows media session, so they go through the same lookup as
+everything else (library first, then LRCLIB) and are saved in `Lemmabase\lyrics`. Streaming titles are decorated, so
+Lemma adds one more reading: first artist only, and "- Remastered 2011", "- Radio Edit" or "(feat. ...)" removed. The
+cover stays the player's own.
+
+**Saving songs (off by default).** Tray > **Save playing Spotify / YouTube Music songs**. It needs a library folder
+(it asks for one if there is none). After a song has played for about 20 seconds (skipping through a playlist saves
+nothing), Lemma saves it as `<your folder>\Downloaded\Artist - Title.m4a`. Songs already there are skipped, and
+podcasts, ads and anything over 15 minutes are ignored. In a browser, only pages that report an album (YouTube Music
+does, plain YouTube doesn't) or an "Artist - Topic" channel count as music.
+
+How it works: Lemma uses [yt-dlp](https://github.com/yt-dlp/yt-dlp). The first time you turn this on and a song plays,
+Lemma downloads `yt-dlp.exe` (about 18 MB) from the official GitHub release into `%APPDATA%\lemma\tools`, checks it
+against the release's published SHA-256 sum, and runs `yt-dlp -U` once per session to keep it current. It searches
+YouTube for "artist title", keeps the first result whose length is within 4 seconds of the playing song, and saves
+YouTube's own m4a audio (no ffmpeg). Once the file is saved, Lemma writes the **title, artist, album and cover** the
+player reported into it (with a small built-in tag writer, still no ffmpeg), so other players show the song properly.
+It stays an m4a; if a file looks unusual it is left untagged and `downloads.log` says why. Progress is in the tray tooltip; details in
+`%APPDATA%\lemma\downloads.log`. Switching the toggle off stops a download in progress.
+
+Things to know:
+- It is **YouTube's audio, not Spotify's file**: typically 128-160 kbps AAC, and sometimes a different edit than
+  Spotify plays. The length check avoids most wrong songs, not all.
+- Downloading from YouTube is against YouTube's terms of service. Use it for your own personal listening and decide
+  for yourself.
+- YouTube needs a JavaScript runtime to be reliable: install Deno (`winget install DenoLand.Deno`, 2.3 or newer) or
+  Node 22+, then restart Lemma. Without one, downloads may fail or be limited; `downloads.log` says when none is
+  found.
+- Config key: `"downloads": true` in `config.json` (the tray writes it).
+
+## App icon
+
+A lemon slice on a dark rounded square, in `src-tauri/icons` (`icon.ico` with 16-256 px sizes, plus PNGs). It is the
+installer, exe and tray icon.
+
+## Whole library and retries
+
+Tray > **Lyrics and covers**:
+- **Download lyrics for the whole VLC playlist** / **Download covers for the whole VLC playlist** (for offline play)
+  walk everything in VLC's playlist (local files only) in the background, using the same lookup, matching and save
+  rules as above (into the library when one is set). Tracks that are already stored are skipped instantly. Add your music folder to VLC's playlist first
+  (drag the folder in), keep VLC's web interface on, then click. Progress shows in the tray tooltip; click the item
+  again to stop. Covers take longer (iTunes is limited to about 20 requests a minute). Details go to `lyrics.log` /
+  `covers.log`. In this mode VLC's display name and file name are used for matching (tags aren't read), and VLC's
+  duration still guards against wrong songs. Covers are also saved for tracks that have embedded art (the embedded one
+  is what the island shows).
+- **Retry lyrics and cover for this track** (Ctrl+Alt+R) forgets the "not found" memory and asks again, for when
+  LRCLIB or iTunes gained the song, or a lookup failed.
+- **Fix this song...** is for when Lemma shows the lyrics or cover of another song. The island opens a small form with
+  the playing track as a search; it lists what LRCLIB knows (songs with synced lyrics first). Click the right one and
+  Lemma looks the track up as that song, for lyrics and cover alike, from now on, also after a restart. What was
+  stored under the old guess is left alone but no longer used. The pick is saved in `Lemmabase\picks.json` (or
+  `%APPDATA%\lemma\picks.json` with no library folder), keyed by the music file (VLC) or the title and artist. Open
+  the form again and press **Use automatic** to forget the pick.
+
+## Hotkeys
+
+Global, so they work whichever app has focus. All use Ctrl+Alt:
+
+| Keys | Action |
+|---|---|
+| Ctrl+Alt+K | Play / pause |
+| Ctrl+Alt+J | Previous track |
+| Ctrl+Alt+L | Next track |
+| Ctrl+Alt+H | Show / hide the island |
+| Ctrl+Alt+P | Pin / unpin |
+| Ctrl+Alt+Y | Lyrics on / off |
+| Ctrl+Alt+C | Click-through on / off |
+| Ctrl+Alt+[ | Lyrics earlier (-250 ms) |
+| Ctrl+Alt+] | Lyrics later (+250 ms) |
+| Ctrl+Alt+0 | Reset lyrics timing |
+| Ctrl+Alt+M | Next monitor |
+| Ctrl+Alt+A | Next layout (Centre, Left, Right, Row, Staggered V, Fan) |
+| Ctrl+Alt+N | Arrange the islands: swap or rotate which one has the centre (one island: Centre / Left / Right) |
+| Ctrl+Alt+I | Cycle the islands: both, Identify only, Queue only, none |
+| Ctrl+Alt+S | Save playing Spotify / YouTube Music songs on / off (asks for a library folder if none) |
+| Ctrl+Alt+R | Retry lyrics and cover for this track (VLC and Spotify / YouTube Music) |
+| Ctrl+Alt+T | Next theme |
+| Ctrl+Alt+F | Shuffle on / off (VLC) |
+| Ctrl+Alt+O | Repeat: off, playlist, this song (VLC) |
+| Ctrl+Alt+V | Full-screen lyrics on / off |
+| Ctrl+Alt+= | Volume up (VLC: 5% of VLC's own volume; other players: Windows volume) |
+| Ctrl+Alt+- | Volume down (same) |
+| Ctrl+Alt+Q | Quit Lemma: press twice. The first press shows "Quit Lemma?" on the island, a second press within 3 s quits |
+
+Play / pause, previous and next control the player the island is showing (Windows media session or VLC), the same as
+its buttons. Show / hide used to be Ctrl+Alt+L; if your `config.json` still sets `"showHide": "Ctrl+Alt+L"`, that
+wins and Next is skipped (see `hotkeys.log`): remove the entry or pick another combo.
+
+The others do the same thing as the matching tray items, and the tray check marks follow. The tray and the button hints show the hotkeys that are really active (one that Windows refused is not shown). To change one, add a `hotkeys`
+object to `%APPDATA%\lemma\config.json` and restart Lemma:
+
+```json
+"hotkeys": { "retry": "Ctrl+Alt+F5", "pin": "" }
+```
+
+Names: `showHide`, `pin`, `lyrics`, `clickThrough`, `earlier`, `later`, `resetTiming`, `monitor`, `position`,
+`saveSongs`, `retry`, `playPause`, `prev`, `next`, `quit`, `theme`, `shuffle`, `repeat`. An empty string turns that hotkey off. Combos need Ctrl, Alt or Win (so they never steal normal
+typing) plus a letter, digit, F1-F24, arrow/Home/End/Page keys, Space, or one of `[ ] ; ' , . / \ - = \``. A combo
+that another app already owns, or a typo, is skipped and written to `%APPDATA%\lemma\hotkeys.log`. On some
+European layouts Ctrl+Alt is AltGr, which can clash with typing characters; change the combo there.
+
+## Clock and click-through
+
+- **Clock.** The small island shows the time between the cover and the equalizer while something is playing (nothing
+  is shown when nothing plays). Tray > **Clock in the small island** (on by default, `"clock": false` in `config.json`
+  turns it off). The format (12 or 24 hour) comes from the system language/region of WebView2; if it shows the wrong
+  one, tell me and it can be forced.
+- **Click-through.** Tray > **Click-through (fades when hovered)** (off by default, `"clickThrough": true`). The whole
+  island ignores the mouse, so clicks go to whatever is underneath, and while the cursor is over it the island fades
+  to 50%. It does not open on hover in this mode. This is different from hiding it (Show / hide in the tray). Since
+  you can't click the island in this mode, the tray is the way back. While the VLC or library setup panel is open,
+  click-through pauses so you can use the panel.
+
+## Monitor and position
+
+Tray > **Monitor** cycles through your displays (the choice is remembered by display name; if it is unplugged the island
+goes back to the primary one). Tray > **Layout** (Ctrl+Alt+A) cycles Centre / Left / Right / Row / Staggered V / Fan. Left and Right keep a 16 px gap to the
+screen edge; the last three only differ when more than one island is out (see below). Saved as `"monitor"` and `"align"` in `config.json`.
+
+## Islands (Update 23)
+
+With VLC playing, a small **Up next** island comes out beside the main one while it is open (hover or pinned). It lists the next
+three playlist tracks (hidden while shuffle is on). Tray > Appearance > **Queue island (VLC)** or **Ctrl+Alt+I** turns it off
+(`"queueIsland": false`). A click on a small island brings it to the centre; **Ctrl+Alt+N** (tray: Arrange islands) swaps the
+centre one with the other (three islands: centre trades with the left, then the right one, six presses for all six orders; more than
+three rotate by one). With a single island Ctrl+Alt+N moves it Centre / Left / Right. The order is remembered.
+Layouts: Row (islands centred on one line), Staggered V (small ones lower), Fan (small ones tucked behind, tilted).
+
+## Name a VLC file from its sound (Update 26)
+
+For a local file with missing or wrong tags, Lemma can work out what song it is from the audio. It decodes the first two minutes
+on your PC (mp3, m4a, flac, ogg, wav), makes a Chromaprint fingerprint and asks **AcoustID** (free). Only the fingerprint
+and the length are sent, never audio. The answer (title, artist, album) is saved in `<library>\Lemmabase\names.json` and used for the
+display and for the lyrics and cover lookups, also after a restart.
+
+- Get a free application key at acoustid.org/new-application and paste it in tray > Music library > Identify setup... (second field).
+  It is stored in `config.json` as `acoustidKey` and never goes to the UI or the repo.
+- Tray > Lyrics and covers > **Name this file from its sound (VLC)** names the file on screen.
+- With a key saved, a playing VLC file with no artist or no title is named automatically, once per run.
+- Short or noisy recordings may not match; AcoustID knows studio recordings best. Log: `fingerprint.log`.
+
+## Other players (Update 25)
+
+When two players are playing at once (Spotify and a browser video, or VLC next to a Windows session), the one on show is the
+main island and every other playing one gets a small island beside it while the main island is open. It shows the cover, title
+and artist; **click it** to bring that player to the main island (the one that was on show becomes the small island). At most
+three extra islands; paused players get none. They always sit on the outside of the arrangement and are not part of Ctrl+Alt+N.
+
+## Identify a song (Update 24)
+
+The small round **Lemma logo** island (beside the main one while it is open) listens to what your PC plays and asks
+[AudD](https://audd.io) what it is. **Tap** = listen once (about 10 s, a thin arc shows the time, rings follow the loudness).
+**Hold** = auto mode: it listens again every 30 s to 90 s, shows an **AUTO** mark the whole time, and stops by itself after
+20 tries. Tap again to stop. A match slides in with cover, title and artist; if a library folder is set it asks **Download?**
+(Save / No, closes after 8 s) and saves the song like "Save songs" does (yt-dlp, m4a, tags from the match). No match shows
+"No match"; silence shows "Nothing playing" and sends nothing.
+
+- **Setup:** tray > Music library > **Identify setup...**: paste your own AudD token (dashboard.audd.io). It is stored in
+  `config.json` as `auddToken`, never shown in the UI and never part of the repo. Without one the island says "Set up key".
+- **Free tier (checked at docs.audd.io):** the first 300 requests are free within 14 days of signup; after that it is paid.
+  The token `test` works for 10 requests a day. Auto mode spends requests, so keep an eye on it.
+- **Tray > Identify song** works while the island is hidden: the island appears, listens, shows the result and goes away.
+  There is no hotkey for identifying itself (on purpose). Tray > Appearance > **Identify island** (`"identifyIsland"`) hides the button.
+- **Privacy:** identifying uploads about 10 seconds of the audio your PC is playing to AudD, nothing else. Nothing is sent
+  without a tap, a hold or the tray item. `identify.log` in `%APPDATA%\lemma` lists what happened (never the token).
+
+## Cover art
+
+When the player gives no cover (typical for local files in VLC), Lemma fetches one, the same way as lyrics:
+
+1. the library, `<your folder>\Lemmabase\covers\Artist - Title.jpg` (or `.jpeg` / `.png`),
+2. an image next to the music file with the same name: `Song.jpg`, `.jpeg` or `.png`,
+3. a cached copy in `%APPDATA%\lemma\covers`,
+4. the web: the [iTunes Search API](https://performance-partners.apple.com/search-api) (no key), then
+   [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API) + [Cover Art Archive](https://wiki.musicbrainz.org/Cover_Art_Archive/API).
+   A hit is saved **in the library** (with no library folder: as `Song.jpg` next to the music file, cache folder if that
+   isn't writable). Existing images are never overwritten.
+
+Notes:
+- A cover the player provides (embedded art, Spotify, browsers) always wins; the web is only asked when there is none.
+- Songs are matched by title plus artist or length, so a cover version or a same-titled song doesn't get the wrong picture.
+  Uses the same readings as lyrics (tags, file name, title tag).
+- Folder images like `Folder.jpg` / `AlbumArtSmall.jpg` (Windows Media Player leftovers) are ignored on purpose.
+- Requests are throttled to the services' published limits (iTunes ~20/min, MusicBrainz 1/s), so a long skip-through
+  fills in covers gradually.
+- Deezer isn't used: its developer FAQ says images may not be stored. Apple's and MusicBrainz's terms are also yours to
+  check if you care; this is meant for personal use on your own library.
+- Log: `%APPDATA%\lemma\covers.log`. Tray > **Fetch cover art** (or `"covers": false` in `config.json`) turns it off.
+
+## Crashes
+
+- If the island vanishes or misbehaves, look at `%APPDATA%\lemma\crash.log`. Rust panics (any thread) and UI render errors land there.
+- The UI is wrapped in an error boundary and remounts itself ~1.5 s after a render error; a panic inside a lyrics lookup is caught and the worker carries on. Release builds no longer abort on panic.
+
+## Notes
+
+- Cover art is sent to the UI as a base64 data URL with every state event, including seeks.
+- The equaliser follows the real audio: Windows' "what you hear" capture (WASAPI loopback) of the default playback
+  device, analysed into four bands (bass, low-mid, high-mid, treble). It only runs while the island is visible and
+  something is playing, so it costs nothing otherwise, and it reconnects when you change the default output.
+  Nothing is recorded or stored; the audio is only used to compute four numbers. Tray > **Live equalizer** turns it off
+  (the bars then use a decorative animation, as they do in the browser demo or if capture fails; `crash.log` says why).
+- To change the icon, run `npx tauri icon your-logo.png`.
+- Controls depend on what the source app supports (some browsers ignore seek or previous).
