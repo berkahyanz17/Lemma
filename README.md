@@ -499,6 +499,12 @@ Notes:
   check if you care; this is meant for personal use on your own library.
 - Log: `%APPDATA%\lemma\covers.log`. Tray > **Fetch cover art** (or `"covers": false` in `config.json`) turns it off.
 
+## Planned
+
+- **Update 36: improve layout.** Reminder only, no details yet. To be planned after Updates 31 to 35 are done.
+- **Update 37: code structure refactor** (Windows-only code behind a platform layer), before Linux.
+- **Update 38: Linux version.** Planned, details in CLAUDE.md.
+
 ## Crashes
 
 - If the island vanishes or misbehaves, look at `%APPDATA%\lemma\crash.log`. Rust panics (any thread) and UI render errors land there.
