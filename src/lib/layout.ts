@@ -32,8 +32,8 @@ export const IDENTIFY_SIZE = {
   question: { w: 330, h: 98, r: 30 },
 } as const;
 
-/** The Up next island, big (it has the centre) and small (it sits at the side). */
-export const QUEUE_SIZE = {
+/** The games island: the menu, big (it has the centre) and small (it sits at the side). A game has its own size. */
+export const GAMES_SIZE = {
   big: { w: 420, h: 132, r: 30 },
   mini: { w: 190, h: 62, r: 24 },
 } as const;

@@ -417,6 +417,8 @@ pub fn flash(app: &AppHandle, title: &str, detail: &str) {
 
 /// Do what a tray item or a hotkey asks. One place, so both behave the same.
 pub fn run_action(app: &AppHandle, action: Action) {
+    // Every action (hotkey or tray row) tells the UI: a running game pauses on it.
+    let _ = app.emit("lemma://hotkey", "any");
     let tray = app.state::<TrayHandles>();
     // Move by a step; the clamp lives in `Settings::update`.
     let nudge = |delta: i64| {
@@ -610,7 +612,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         Ok(item)
     };
     let clock = check("clock", "Clock in the small island", true, config.clock, None)?;
-    let queue = check("queue-island", "Queue island (VLC)", true, config.queue_island, Some(Action::Islands))?;
+    let queue = check("queue-island", "Games island", true, config.queue_island, Some(Action::Islands))?;
     let identify_island = check("identify-island", "Identify island", true, config.identify_island, Some(Action::Islands))?;
     let up_next = check("up-next", "Show Up next (VLC)", true, config.up_next, None)?;
     let theme_items = Theme::ALL

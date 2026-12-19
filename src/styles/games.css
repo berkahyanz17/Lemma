@@ -1,0 +1,107 @@
+/* A small island is a button: a click brings it to the centre. */
+.pill.small {
+  cursor: pointer;
+}
+
+.games {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+.games.big {
+  padding: 14px 18px;
+  gap: 10px;
+}
+.g-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-weight: 600;
+  font-size: 14px;
+}
+.g-hint {
+  font-size: 11px;
+  font-weight: 400;
+  color: rgb(var(--fg) / 0.45);
+}
+.g-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.g-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 4px 8px;
+  border-radius: 16px;
+  background: rgb(var(--fg) / 0.08);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  transition: background 0.15s;
+  outline: none;
+}
+.g-btn:hover {
+  background: rgb(var(--fg) / 0.16);
+}
+.games.mini {
+  padding: 0 16px;
+  gap: 1px;
+}
+.q-label {
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgb(var(--fg) / 0.45);
+}
+.q-first {
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.q-more {
+  font-size: 11px;
+  color: rgb(var(--fg) / 0.45);
+}
+
+/* A running game: the canvas fills the island; the cross goes back to the menu. */
+.game {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.game canvas {
+  display: block;
+}
+.game-probe {
+  position: absolute;
+  width: 0;
+  height: 0;
+  color: var(--accent-use, #f7d94c);
+}
+.game-x {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  font-size: 16px;
+  line-height: 20px;
+  color: rgb(var(--fg) / 0.6);
+  background: rgb(var(--fg) / 0.08);
+  border: 0;
+  outline: none;
+}
+.game-x:hover {
+  background: rgb(var(--fg) / 0.14);
+  color: var(--ink);
+}

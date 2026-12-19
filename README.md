@@ -51,7 +51,7 @@ Tray icon (groups are one level deep, and each row shows its hotkey at the right
 
 - **Show / hide Lemma**
 - **Identify song** (top level, works while the island is hidden)
-- **Appearance**: Layout, Arrange islands, Queue island (VLC), Identify island, Monitor, Clock in the small island, Show Up next (VLC), Click-through, Live equalizer
+- **Appearance**: Layout, Arrange islands, Games island, Identify island, Monitor, Clock in the small island, Show Up next (VLC), Click-through, Live equalizer
 - **Theme**: Default, Mint, Glossy, Vibrant (follows the cover), Rose, Midnight, Deep Ocean, Ember (check mark on the one in use), Next theme
 - **Control**: Play / pause, Previous, Next, Pin / unpin, Show / hide lyrics, Full-screen lyrics, Volume up, Volume down, Shuffle (VLC), Repeat (VLC)
 - **Lyrics timing**: earlier, later, reset
@@ -366,7 +366,7 @@ Global, so they work whichever app has focus. All use Ctrl+Alt:
 | Ctrl+Alt+M | Next monitor |
 | Ctrl+Alt+A | Next layout (Centre, Left, Right, Row, Staggered V, Fan) |
 | Ctrl+Alt+N | Arrange the islands: swap or rotate which one has the centre (one island: Centre / Left / Right) |
-| Ctrl+Alt+I | Cycle the islands: both, Identify only, Queue only, none |
+| Ctrl+Alt+I | Cycle the islands: both, Identify only, Games only, none |
 | Ctrl+Alt+S | Save playing Spotify / YouTube Music songs on / off (asks for a library folder if none) |
 | Ctrl+Alt+R | Retry lyrics and cover for this track (VLC and Spotify / YouTube Music) |
 | Ctrl+Alt+T | Next theme |
@@ -418,12 +418,22 @@ screen edge; the last three only differ when more than one island is out (see be
 
 ## Islands (Update 23)
 
-With VLC playing, a small **Up next** island comes out beside the main one while it is open (hover or pinned). It lists the next
-three playlist tracks (hidden while shuffle is on). Tray > Appearance > **Queue island (VLC)** or **Ctrl+Alt+I** turns it off
-(`"queueIsland": false`). A click on a small island brings it to the centre; **Ctrl+Alt+N** (tray: Arrange islands) swaps the
+A small **Games** island comes out beside the main one while it is open (hover or pinned), for any player. Tray >
+Appearance > **Games island** or **Ctrl+Alt+I** turns it off (`"queueIsland": false`, the key keeps its old name). It replaced
+the Up next island of Update 23; the "Up next:" line on the main island (VLC) stays. A click on a small island brings it to the centre; **Ctrl+Alt+N** (tray: Arrange islands) swaps the
 centre one with the other (three islands: centre trades with the left, then the right one, six presses for all six orders; more than
 three rotate by one). With a single island Ctrl+Alt+N moves it Centre / Left / Right. The order is remembered.
 Layouts: Row (islands centred on one line), Staggered V (small ones lower), Fan (small ones tucked behind, tilted).
+
+## Mini games (Update 31)
+
+Click the small Games island to bring it to the centre, then pick **Lemonash** (a lemon runs, a click jumps over the spikes),
+**Flymon** (click to flap through the gaps), **Mack** (click to drop the sliding block on the tower) or **Zest** (click when the
+needle is over the zone). Mouse only, one click is the whole control. The island grows to the size of the game; the cross goes
+back to the menu. Each song has its own level (the same song always gives the same one) and its own best score (kept in the
+browser storage of the overlay). The game pauses when the cursor leaves it, when the islands close, or when any Lemma hotkey or
+tray row is used; a click resumes. Colours follow the theme. The games do not work in click-through mode (the island ignores
+the mouse there).
 
 ## Name a VLC file from its sound (Update 26)
 

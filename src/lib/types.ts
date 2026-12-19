@@ -65,7 +65,7 @@ export interface Settings {
   clock: boolean;
   /** Show "Up next" for VLC. */
   upNext: boolean;
-  /** The Up next island beside the main one. */
+  /** The games island beside the main one (the config key is still "queueIsland"). */
   queueIsland: boolean;
   /** The Identify island beside the main one. */
   identifyIsland: boolean;
