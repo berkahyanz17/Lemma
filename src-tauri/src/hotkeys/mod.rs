@@ -40,10 +40,11 @@ pub enum Action {
     Arrange,
     Islands,
     Stop,
+    Sleep,
 }
 
 impl Action {
-    pub const ALL: [Action; 24] = [
+    pub const ALL: [Action; 25] = [
         Action::ShowHide,
         Action::Pin,
         Action::Lyrics,
@@ -68,6 +69,7 @@ impl Action {
         Action::Arrange,
         Action::Islands,
         Action::Stop,
+        Action::Sleep,
     ];
 
     /// Name in `config.json` (`"hotkeys": { "showHide": "Ctrl+Alt+L" }`).
@@ -97,6 +99,7 @@ impl Action {
             Action::Arrange => "arrange",
             Action::Islands => "islands",
             Action::Stop => "stop",
+            Action::Sleep => "sleep",
         }
     }
 
@@ -126,6 +129,7 @@ impl Action {
             Action::Arrange => "Ctrl+Alt+N",
             Action::Islands => "Ctrl+Alt+I",
             Action::Stop => "Ctrl+Alt+X",
+            Action::Sleep => "Ctrl+Alt+Z",
         }
     }
 }
@@ -147,13 +151,21 @@ pub fn active() -> BTreeMap<String, String> {
 
 /// Action key -> display text, for a list of bindings.
 pub fn labels(binds: &[(Action, Combo, String)]) -> BTreeMap<String, String> {
-    binds.iter().map(|(action, combo, _)| (action.key().to_string(), display(*combo))).collect()
+    binds
+        .iter()
+        .map(|(action, combo, _)| (action.key().to_string(), display(*combo)))
+        .collect()
 }
 
 /// "Ctrl+Alt+H" for a combo, always in the same order and spelling, whatever the user typed.
 pub fn display(c: Combo) -> String {
     let mut parts: Vec<String> = Vec::new();
-    for (bit, name) in [(MOD_CONTROL, "Ctrl"), (MOD_ALT, "Alt"), (MOD_SHIFT, "Shift"), (MOD_WIN, "Win")] {
+    for (bit, name) in [
+        (MOD_CONTROL, "Ctrl"),
+        (MOD_ALT, "Alt"),
+        (MOD_SHIFT, "Shift"),
+        (MOD_WIN, "Win"),
+    ] {
         if c.mods & bit != 0 {
             parts.push(name.to_string());
         }
@@ -253,11 +265,18 @@ pub fn parse_combo(text: &str) -> Result<Combo, String> {
     let parts: Vec<&str> = if text.trim().ends_with('+') && text.trim().len() > 1 {
         // "Ctrl+Alt++" means the plus key
         let t = text.trim().trim_end_matches('+');
-        let mut v: Vec<&str> = t.split('+').map(str::trim).filter(|p| !p.is_empty()).collect();
+        let mut v: Vec<&str> = t
+            .split('+')
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .collect();
         v.push("+");
         v
     } else {
-        text.split('+').map(str::trim).filter(|p| !p.is_empty()).collect()
+        text.split('+')
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .collect()
     };
     let Some((key, mods_text)) = parts.split_last() else {
         return Err("empty".into());
@@ -282,7 +301,9 @@ pub fn parse_combo(text: &str) -> Result<Combo, String> {
 /// The combos to register: defaults, overridden per action by the `hotkeys` object in
 /// `config.json`. An empty string (or "off" / "none") turns an action's hotkey off.
 /// Returns the bindings and a list of problems (bad combos, two actions on one combo).
-pub fn bindings(overrides: &BTreeMap<String, String>) -> (Vec<(Action, Combo, String)>, Vec<String>) {
+pub fn bindings(
+    overrides: &BTreeMap<String, String>,
+) -> (Vec<(Action, Combo, String)>, Vec<String>) {
     let mut out: Vec<(Action, Combo, String)> = Vec::new();
     let mut problems = Vec::new();
     for action in Action::ALL {
@@ -294,7 +315,10 @@ pub fn bindings(overrides: &BTreeMap<String, String>) -> (Vec<(Action, Combo, St
             continue;
         }
         match parse_combo(&text) {
-            Err(e) => problems.push(format!("{}: \"{text}\" is not a valid hotkey ({e}); skipped", action.key())),
+            Err(e) => problems.push(format!(
+                "{}: \"{text}\" is not a valid hotkey ({e}); skipped",
+                action.key()
+            )),
             Ok(c) => {
                 if let Some((other, _, _)) = out.iter().find(|(_, o, _)| *o == c) {
                     problems.push(format!(
@@ -322,11 +346,41 @@ mod tests {
 
     #[test]
     fn parses_combos() {
-        assert_eq!(parse_combo("Ctrl+Alt+L"), Ok(Combo { mods: MOD_CONTROL | MOD_ALT, vk: 0x4C }));
-        assert_eq!(parse_combo(" ctrl + shift + f9 "), Ok(Combo { mods: MOD_CONTROL | MOD_SHIFT, vk: 0x78 }));
-        assert_eq!(parse_combo("Ctrl+Alt+["), Ok(Combo { mods: MOD_CONTROL | MOD_ALT, vk: 0xDB }));
-        assert_eq!(parse_combo("Win+Left"), Ok(Combo { mods: MOD_WIN, vk: 0x25 }));
-        assert_eq!(parse_combo("Ctrl+Alt+0"), Ok(Combo { mods: MOD_CONTROL | MOD_ALT, vk: 0x30 }));
+        assert_eq!(
+            parse_combo("Ctrl+Alt+L"),
+            Ok(Combo {
+                mods: MOD_CONTROL | MOD_ALT,
+                vk: 0x4C
+            })
+        );
+        assert_eq!(
+            parse_combo(" ctrl + shift + f9 "),
+            Ok(Combo {
+                mods: MOD_CONTROL | MOD_SHIFT,
+                vk: 0x78
+            })
+        );
+        assert_eq!(
+            parse_combo("Ctrl+Alt+["),
+            Ok(Combo {
+                mods: MOD_CONTROL | MOD_ALT,
+                vk: 0xDB
+            })
+        );
+        assert_eq!(
+            parse_combo("Win+Left"),
+            Ok(Combo {
+                mods: MOD_WIN,
+                vk: 0x25
+            })
+        );
+        assert_eq!(
+            parse_combo("Ctrl+Alt+0"),
+            Ok(Combo {
+                mods: MOD_CONTROL | MOD_ALT,
+                vk: 0x30
+            })
+        );
     }
 
     #[test]
@@ -382,7 +436,12 @@ mod tests {
     #[test]
     fn arrange_is_n_and_islands_is_i() {
         let (b, _) = bindings(&BTreeMap::new());
-        let combo = |a: Action| b.iter().find(|(x, _, _)| *x == a).map(|(_, c, _)| *c).unwrap();
+        let combo = |a: Action| {
+            b.iter()
+                .find(|(x, _, _)| *x == a)
+                .map(|(_, c, _)| *c)
+                .unwrap()
+        };
         let ca = MOD_CONTROL | MOD_ALT;
         assert_eq!(combo(Action::Arrange), Combo { mods: ca, vk: 0x4E });
         assert_eq!(combo(Action::Islands), Combo { mods: ca, vk: 0x49 });
@@ -392,7 +451,12 @@ mod tests {
     #[test]
     fn media_keys_are_k_j_l_and_show_hide_moved_to_h() {
         let (b, _) = bindings(&BTreeMap::new());
-        let combo = |a: Action| b.iter().find(|(x, _, _)| *x == a).map(|(_, c, _)| *c).unwrap();
+        let combo = |a: Action| {
+            b.iter()
+                .find(|(x, _, _)| *x == a)
+                .map(|(_, c, _)| *c)
+                .unwrap()
+        };
         let ca = MOD_CONTROL | MOD_ALT;
         assert_eq!(combo(Action::PlayPause), Combo { mods: ca, vk: 0x4B });
         assert_eq!(combo(Action::Prev), Combo { mods: ca, vk: 0x4A });
@@ -423,7 +487,9 @@ mod tests {
         assert!(!b.iter().any(|(a, _, _)| *a == Action::Pin));
         assert!(!b.iter().any(|(a, _, _)| *a == Action::Monitor));
         assert!(!b.iter().any(|(a, _, _)| *a == Action::Position));
-        assert!(b.iter().any(|(a, c, _)| *a == Action::Retry && c.vk == 0x74));
+        assert!(b
+            .iter()
+            .any(|(a, c, _)| *a == Action::Retry && c.vk == 0x74));
         assert_eq!(problems.len(), 3, "{problems:?}");
     }
 }

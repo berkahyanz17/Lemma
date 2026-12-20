@@ -1,6 +1,8 @@
 //! Which playing items are songs from a streaming service worth saving. Pure.
 
-const BROWSERS: [&str; 7] = ["chrome", "msedge", "edge", "firefox", "brave", "opera", "vivaldi"];
+const BROWSERS: [&str; 7] = [
+    "chrome", "msedge", "edge", "firefox", "brave", "opera", "vivaldi",
+];
 
 /// Shortest and longest item treated as a song (seconds). Podcasts and hour-long mixes are skipped.
 pub const MIN_SECS: u64 = 30;
@@ -11,7 +13,10 @@ pub const MAX_SECS: u64 = 15 * 60;
 pub fn is_web(app: &str) -> bool {
     let id = app.to_lowercase();
     BROWSERS.iter().any(|b| id.contains(b))
-        || (app.len() >= 16 && app.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()))
+        || (app.len() >= 16
+            && app
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()))
 }
 
 /// Is this a Spotify or YouTube Music song? `app` is the media session's AppUserModelId.
@@ -20,7 +25,10 @@ pub fn is_web(app: &str) -> bool {
 /// - Browsers: only when the page reports an album (YouTube Music does, plain YouTube does not)
 ///   or the artist is a YouTube "Artist - Topic" channel. This is a heuristic.
 pub fn downloadable(app: &str, title: &str, artist: &str, album: &str, duration_s: u64) -> bool {
-    if title.trim().is_empty() || artist.trim().is_empty() || !(MIN_SECS..=MAX_SECS).contains(&duration_s) {
+    if title.trim().is_empty()
+        || artist.trim().is_empty()
+        || !(MIN_SECS..=MAX_SECS).contains(&duration_s)
+    {
         return false;
     }
     let id = app.to_lowercase();
@@ -41,8 +49,20 @@ mod tests {
     #[test]
     fn spotify_songs_yes_ads_and_podcasts_no() {
         assert!(downloadable("Spotify.exe", "Song", "Artist", "", 200));
-        assert!(downloadable("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Song", "Artist", "Album", 200));
-        assert!(!downloadable("Spotify.exe", "Advertisement", "Spotify", "", 30));
+        assert!(downloadable(
+            "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify",
+            "Song",
+            "Artist",
+            "Album",
+            200
+        ));
+        assert!(!downloadable(
+            "Spotify.exe",
+            "Advertisement",
+            "Spotify",
+            "",
+            30
+        ));
         assert!(!downloadable("Spotify.exe", "Episode", "Show", "", 3600));
         assert!(!downloadable("Spotify.exe", "Song", "", "", 200));
     }
@@ -50,8 +70,20 @@ mod tests {
     #[test]
     fn browsers_need_music_signs() {
         assert!(downloadable("chrome.exe", "Song", "Artist", "Album", 200));
-        assert!(downloadable("msedge.exe", "Song", "Artist - Topic", "", 200));
-        assert!(!downloadable("chrome.exe", "Funny video", "Some Channel", "", 200));
+        assert!(downloadable(
+            "msedge.exe",
+            "Song",
+            "Artist - Topic",
+            "",
+            200
+        ));
+        assert!(!downloadable(
+            "chrome.exe",
+            "Funny video",
+            "Some Channel",
+            "",
+            200
+        ));
         assert!(!downloadable("VLC", "Song", "Artist", "Album", 200));
     }
 

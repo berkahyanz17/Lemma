@@ -43,7 +43,10 @@ mod tests {
 
         migrate_old_dir(&old, &new);
         assert!(!old.exists());
-        assert_eq!(std::fs::read_to_string(new.join("config.json")).unwrap(), r#"{"vlcPassword":"pw"}"#);
+        assert_eq!(
+            std::fs::read_to_string(new.join("config.json")).unwrap(),
+            r#"{"vlcPassword":"pw"}"#
+        );
         assert!(new.join("lyrics").is_dir());
     }
 
@@ -57,7 +60,10 @@ mod tests {
         std::fs::write(old.join("config.json"), "old").unwrap();
 
         migrate_old_dir(&old, &new);
-        assert_eq!(std::fs::read_to_string(new.join("config.json")).unwrap(), "new");
+        assert_eq!(
+            std::fs::read_to_string(new.join("config.json")).unwrap(),
+            "new"
+        );
         assert!(old.join("config.json").exists());
     }
 

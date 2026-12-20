@@ -98,7 +98,14 @@ pub enum Align {
 }
 
 impl Align {
-    pub const ALL: [Align; 6] = [Align::Center, Align::Left, Align::Right, Align::Row, Align::Staggered, Align::Fan];
+    pub const ALL: [Align; 6] = [
+        Align::Center,
+        Align::Left,
+        Align::Right,
+        Align::Row,
+        Align::Staggered,
+        Align::Fan,
+    ];
 
     pub fn next(self) -> Self {
         let at = Align::ALL.iter().position(|a| *a == self).unwrap_or(0);
@@ -239,7 +246,11 @@ impl Config {
         if let Some(o) = v.get("lyricsOffsetMs").and_then(Value::as_i64) {
             c.lyrics_offset_ms = o.clamp(-MAX_OFFSET_MS, MAX_OFFSET_MS);
         }
-        if let Some(m) = v.get("monitor").and_then(Value::as_str).filter(|m| !m.is_empty()) {
+        if let Some(m) = v
+            .get("monitor")
+            .and_then(Value::as_str)
+            .filter(|m| !m.is_empty())
+        {
             c.monitor = Some(m.to_string());
         }
         if let Some(r) = v
@@ -273,7 +284,12 @@ impl Config {
         if let Some(b) = v.get("identifyIsland").and_then(Value::as_bool) {
             c.identify_island = b;
         }
-        if let Some(t) = v.get("acoustidKey").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()) {
+        if let Some(t) = v
+            .get("acoustidKey")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        {
             c.acoustid_key = Some(t.to_string());
         }
         if let Some(b) = v.get("clock").and_then(Value::as_bool) {
@@ -285,7 +301,11 @@ impl Config {
         if let Some(b) = v.get("volumeHintSeen").and_then(Value::as_bool) {
             c.volume_hint_seen = b;
         }
-        if let Some(t) = v.get("theme").and_then(Value::as_str).and_then(Theme::parse) {
+        if let Some(t) = v
+            .get("theme")
+            .and_then(Value::as_str)
+            .and_then(Theme::parse)
+        {
             c.theme = t;
         }
         if let Some(map) = v.get("hotkeys").and_then(Value::as_object) {
@@ -295,7 +315,11 @@ impl Config {
                 }
             }
         }
-        if let Some(a) = v.get("align").and_then(Value::as_str).and_then(Align::parse) {
+        if let Some(a) = v
+            .get("align")
+            .and_then(Value::as_str)
+            .and_then(Align::parse)
+        {
             c.align = a;
         }
         c
@@ -308,11 +332,16 @@ impl Config {
             ("covers", json!(self.covers)),
             ("visualizer", json!(self.visualizer)),
             ("lyricsOffsetMs", json!(self.lyrics_offset_ms)),
-            ("monitor", self.monitor.as_ref().map_or(Value::Null, |m| json!(m))),
+            (
+                "monitor",
+                self.monitor.as_ref().map_or(Value::Null, |m| json!(m)),
+            ),
             ("align", json!(self.align.key())),
             (
                 "libraryRoot",
-                self.library_root.as_ref().map_or(Value::Null, |r| json!(r.to_string_lossy())),
+                self.library_root
+                    .as_ref()
+                    .map_or(Value::Null, |r| json!(r.to_string_lossy())),
             ),
             ("libraryAsked", json!(self.library_asked)),
             ("downloads", json!(self.downloads)),
@@ -320,7 +349,10 @@ impl Config {
             ("upNext", json!(self.up_next)),
             ("queueIsland", json!(self.queue_island)),
             ("identifyIsland", json!(self.identify_island)),
-            ("acoustidKey", self.acoustid_key.as_ref().map_or(Value::Null, |t| json!(t))),
+            (
+                "acoustidKey",
+                self.acoustid_key.as_ref().map_or(Value::Null, |t| json!(t)),
+            ),
             ("clickThrough", json!(self.click_through)),
             ("theme", json!(self.theme.key())),
             ("volumeHintSeen", json!(self.volume_hint_seen)),
@@ -412,7 +444,9 @@ pub fn next_monitor(names: &[String], current: Option<&str>) -> Option<String> {
     if names.len() < 2 {
         return None;
     }
-    let at = current.and_then(|c| names.iter().position(|n| n == c)).unwrap_or(0);
+    let at = current
+        .and_then(|c| names.iter().position(|n| n == c))
+        .unwrap_or(0);
     Some(names[(at + 1) % names.len()].clone())
 }
 
@@ -448,14 +482,20 @@ mod tests {
     fn update_repo_is_read_but_only_when_valid_and_never_written() {
         let c = Config::from_json(&json!({"updateRepo": " me/lemma "}));
         assert_eq!(c.update_repo.as_deref(), Some("me/lemma"));
-        assert_eq!(Config::from_json(&json!({"updateRepo": "not a repo"})).update_repo, None);
+        assert_eq!(
+            Config::from_json(&json!({"updateRepo": "not a repo"})).update_repo,
+            None
+        );
 
         let path = tmp("repo");
         fs::write(&path, r#"{"updateRepo": "me/lemma"}"#).unwrap();
         let s = Settings::from_path(Some(path.clone()));
         s.update(|c| c.covers = false);
         let v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(v["updateRepo"], "me/lemma", "saving other settings keeps it");
+        assert_eq!(
+            v["updateRepo"], "me/lemma",
+            "saving other settings keeps it"
+        );
     }
 
     #[test]
@@ -476,10 +516,16 @@ mod tests {
 
         s.update(|c| c.library_root = None);
         let v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        assert!(v.get("libraryRoot").is_none(), "cleared means the key is removed");
+        assert!(
+            v.get("libraryRoot").is_none(),
+            "cleared means the key is removed"
+        );
         assert_eq!(v["libraryAsked"], true);
         assert_eq!(v["vlcPassword"], "pw");
-        assert_eq!(Config::from_json(&json!({"libraryRoot": "  "})).library_root, None);
+        assert_eq!(
+            Config::from_json(&json!({"libraryRoot": "  "})).library_root,
+            None
+        );
     }
 
     #[test]
@@ -536,8 +582,12 @@ mod tests {
 
     #[test]
     fn hotkey_overrides_are_read_but_never_written() {
-        let c = Config::from_json(&json!({"hotkeys": {"retry": "Ctrl+Alt+F5", "pin": "", "bad": 3}}));
-        assert_eq!(c.hotkeys.get("retry").map(String::as_str), Some("Ctrl+Alt+F5"));
+        let c =
+            Config::from_json(&json!({"hotkeys": {"retry": "Ctrl+Alt+F5", "pin": "", "bad": 3}}));
+        assert_eq!(
+            c.hotkeys.get("retry").map(String::as_str),
+            Some("Ctrl+Alt+F5")
+        );
         assert_eq!(c.hotkeys.get("pin").map(String::as_str), Some(""));
         assert!(!c.hotkeys.contains_key("bad"));
 
@@ -546,19 +596,28 @@ mod tests {
         let s = Settings::from_path(Some(path.clone()));
         s.update(|c| c.covers = false);
         let v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(v["hotkeys"]["retry"], "Ctrl+Alt+F5", "saving other settings keeps them");
+        assert_eq!(
+            v["hotkeys"]["retry"], "Ctrl+Alt+F5",
+            "saving other settings keeps them"
+        );
     }
 
     #[test]
     fn ignores_wrong_types_and_empty_monitor() {
-        let c = Config::from_json(&json!({"lyrics": "yes", "monitor": "", "align": "diagonal", "lyricsOffsetMs": "x"}));
+        let c = Config::from_json(
+            &json!({"lyrics": "yes", "monitor": "", "align": "diagonal", "lyricsOffsetMs": "x"}),
+        );
         assert_eq!(c, Config::default());
     }
 
     #[test]
     fn saving_keeps_the_vlc_keys_and_removes_a_cleared_monitor() {
         let path = tmp("keep");
-        fs::write(&path, r#"{"vlcPort": 8080, "vlcPassword": "secret", "monitor": "OLD"}"#).unwrap();
+        fs::write(
+            &path,
+            r#"{"vlcPort": 8080, "vlcPassword": "secret", "monitor": "OLD"}"#,
+        )
+        .unwrap();
         let s = Settings::from_path(Some(path.clone()));
         assert_eq!(s.get().monitor.as_deref(), Some("OLD"));
         s.update(|c| {
@@ -592,7 +651,11 @@ mod tests {
     #[test]
     fn offset_is_clamped_on_update() {
         let s = Settings::from_path(None);
-        assert_eq!(s.update(|c| c.lyrics_offset_ms = 10_000_000).lyrics_offset_ms, 30_000);
+        assert_eq!(
+            s.update(|c| c.lyrics_offset_ms = 10_000_000)
+                .lyrics_offset_ms,
+            30_000
+        );
     }
 
     #[test]
@@ -635,7 +698,16 @@ mod tests {
             s = islands_next(s.0, s.1);
             seen.push(s);
         }
-        assert_eq!(seen, vec![(true, true), (false, true), (true, false), (false, false), (true, true)]);
+        assert_eq!(
+            seen,
+            vec![
+                (true, true),
+                (false, true),
+                (true, false),
+                (false, false),
+                (true, true)
+            ]
+        );
     }
 
     #[test]
@@ -647,7 +719,10 @@ mod tests {
         let again = Settings::from_path(Some(path.clone())).get();
         assert_eq!(again.acoustid_key.as_deref(), Some("k3y"));
         let ui = serde_json::to_string(&again).unwrap();
-        assert!(!ui.contains("k3y") && !ui.contains("acoustid"), "the UI never sees the key: {ui}");
+        assert!(
+            !ui.contains("k3y") && !ui.contains("acoustid"),
+            "the UI never sees the key: {ui}"
+        );
         s.update(|c| c.acoustid_key = None);
         let v: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert!(v.get("acoustidKey").is_none());
@@ -679,13 +754,21 @@ mod tests {
         for _ in 0..Theme::ALL.len() {
             t = t.next();
         }
-        assert_eq!(t, Theme::Default, "cycling all of them comes back to the start");
+        assert_eq!(
+            t,
+            Theme::Default,
+            "cycling all of them comes back to the start"
+        );
         assert_eq!(Theme::Ember.next(), Theme::Default);
         for th in Theme::ALL {
             assert_eq!(Theme::parse(th.key()), Some(th));
         }
         assert_eq!(Theme::parse(" Mint "), Some(Theme::Mint));
-        assert_eq!(Theme::parse("light"), Some(Theme::Mint), "the old name of Mint still loads");
+        assert_eq!(
+            Theme::parse("light"),
+            Some(Theme::Mint),
+            "the old name of Mint still loads"
+        );
         assert_eq!(Theme::parse("ocean"), Some(Theme::Ocean));
         assert_eq!(Theme::Ocean.label(), "Deep Ocean");
         assert_eq!(Theme::parse("neon"), None);
@@ -693,6 +776,9 @@ mod tests {
         assert_eq!(c.theme, Theme::Default, "an unknown name keeps the default");
         let c = Config::from_json(&json!({"theme": "midnight"}));
         assert_eq!(c.theme, Theme::Midnight);
-        assert!(c.patch().iter().any(|(k, v)| *k == "theme" && v == &json!("midnight")));
+        assert!(c
+            .patch()
+            .iter()
+            .any(|(k, v)| *k == "theme" && v == &json!("midnight")));
     }
 }

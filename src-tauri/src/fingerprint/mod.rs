@@ -7,7 +7,7 @@ pub mod decode;
 pub mod fingerprintrun;
 pub mod names;
 
-use rusty_chromaprint::{Configuration, Fingerprinter, FingerprintCompressor};
+use rusty_chromaprint::{Configuration, FingerprintCompressor, Fingerprinter};
 
 /// Samples used for the fingerprint: AcoustID needs about 30 s, and the ones near the start of a
 /// song are the most alike between rips, so 120 s is plenty and keeps decoding quick.
@@ -18,7 +18,9 @@ pub fn fingerprint(samples: &[i16], sample_rate: u32, channels: u32) -> Result<S
     use base64::Engine;
     let config = Configuration::preset_test2();
     let mut printer = Fingerprinter::new(&config);
-    printer.start(sample_rate, channels).map_err(|e| format!("can't start the fingerprint: {e:?}"))?;
+    printer
+        .start(sample_rate, channels)
+        .map_err(|e| format!("can't start the fingerprint: {e:?}"))?;
     printer.consume(samples);
     printer.finish();
     let raw = printer.fingerprint();

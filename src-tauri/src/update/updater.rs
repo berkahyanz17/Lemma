@@ -70,10 +70,19 @@ impl Verdict {
     /// Title and detail for the message on the island.
     pub fn message(&self, current: &str) -> (String, String) {
         match self {
-            Verdict::Available(r) => (format!("Update v{} available", r.version), "Tray > System > Update to install".into()),
+            Verdict::Available(r) => (
+                format!("Update v{} available", r.version),
+                "Tray > System > Update to install".into(),
+            ),
             Verdict::UpToDate => ("Lemma is up to date".into(), format!("You have v{current}")),
-            Verdict::NoRelease => ("No release published yet".into(), "Nothing to update to".into()),
-            Verdict::Unusable(tag) => ("Can't read the latest release".into(), format!("Its tag is \"{tag}\"")),
+            Verdict::NoRelease => (
+                "No release published yet".into(),
+                "Nothing to update to".into(),
+            ),
+            Verdict::Unusable(tag) => (
+                "Can't read the latest release".into(),
+                format!("Its tag is \"{tag}\""),
+            ),
             Verdict::Failed(_) => ("Couldn't check for updates".into(), "See update.log".into()),
         }
     }
@@ -81,7 +90,9 @@ impl Verdict {
     /// One line for update.log.
     pub fn log_line(&self, repo: &str, current: &str) -> String {
         match self {
-            Verdict::Available(r) => format!("{repo}: update available {} (running {current})", r.version),
+            Verdict::Available(r) => {
+                format!("{repo}: update available {} (running {current})", r.version)
+            }
             Verdict::UpToDate => format!("{repo}: up to date (running {current})"),
             Verdict::NoRelease => format!("{repo}: no release published yet (running {current})"),
             Verdict::Unusable(tag) => format!("{repo}: latest release tag {tag:?} isn't a version"),
@@ -93,7 +104,13 @@ impl Verdict {
 /// "owner/name": letters, digits, `-`, `_`, `.`, one slash. Guards what ends up in URLs.
 pub fn valid_repo(s: &str) -> bool {
     let mut parts = s.split('/');
-    let ok = |p: &str| !p.is_empty() && p != "." && p != ".." && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+    let ok = |p: &str| {
+        !p.is_empty()
+            && p != "."
+            && p != ".."
+            && p.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+    };
     matches!((parts.next(), parts.next(), parts.next()), (Some(a), Some(b), None) if ok(a) && ok(b))
 }
 
@@ -197,11 +214,19 @@ impl Updater {
             Err(ureq::Error::StatusCode(404)) => return Ok(Latest::NoRelease),
             Err(e) => return Err(e.to_string()),
         };
-        let body = resp.body_mut().read_to_string().map_err(|e| e.to_string())?;
+        let body = resp
+            .body_mut()
+            .read_to_string()
+            .map_err(|e| e.to_string())?;
         let json: Value = serde_json::from_str(&body).map_err(|e| format!("bad JSON: {e}"))?;
         Ok(match parse_release(&json, repo, &self.web) {
             Some(r) => Latest::Found(r),
-            None => Latest::Unusable(json.get("tag_name").and_then(Value::as_str).unwrap_or("?").to_string()),
+            None => Latest::Unusable(
+                json.get("tag_name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("?")
+                    .to_string(),
+            ),
         })
     }
 
@@ -212,11 +237,19 @@ impl Updater {
         if !valid_repo(repo) || !url.starts_with(&allowed) {
             return Err("refusing to download from outside the repo's releases".into());
         }
-        let mut resp = self.download_agent.get(url).call().map_err(|e| e.to_string())?;
+        let mut resp = self
+            .download_agent
+            .get(url)
+            .call()
+            .map_err(|e| e.to_string())?;
         let tmp = dest.with_extension("part");
         let result = (|| -> io::Result<u64> {
             let mut out = fs::File::create(&tmp)?;
-            let mut reader = resp.body_mut().with_config().limit(MAX_INSTALLER_BYTES).reader();
+            let mut reader = resp
+                .body_mut()
+                .with_config()
+                .limit(MAX_INSTALLER_BYTES)
+                .reader();
             io::copy(&mut reader, &mut out)
         })();
         match result {
@@ -259,7 +292,9 @@ mod tests {
     fn repo_names_are_checked() {
         assert!(valid_repo("berkah/island"));
         assert!(valid_repo("a-b_c.d/e.f"));
-        for bad in ["", "island", "a/b/c", "/b", "a/", "../x", "a/..", "a b/c", "a/b?x=1", "a/b#"] {
+        for bad in [
+            "", "island", "a/b/c", "/b", "a/", "../x", "a/..", "a b/c", "a/b?x=1", "a/b#",
+        ] {
             assert!(!valid_repo(bad), "{bad:?}");
         }
     }
@@ -290,11 +325,19 @@ mod tests {
         let r = parse_release(&release_json("v0.2.0", evil), "me/lemma", WEB).unwrap();
         assert_eq!(r.installer_url, None, "foreign URL is not trusted");
         let other_repo = "https://github.com/someone/else/releases/download/v1/Lemma-setup.exe";
-        assert_eq!(parse_release(&release_json("v0.2.0", other_repo), "me/lemma", WEB).unwrap().installer_url, None);
+        assert_eq!(
+            parse_release(&release_json("v0.2.0", other_repo), "me/lemma", WEB)
+                .unwrap()
+                .installer_url,
+            None
+        );
 
         let mut j = release_json("v0.2.0", evil);
         j["html_url"] = json!("https://evil.example/page");
-        assert_eq!(parse_release(&j, "me/lemma", WEB).unwrap().page_url, "https://github.com/me/lemma/releases/latest");
+        assert_eq!(
+            parse_release(&j, "me/lemma", WEB).unwrap().page_url,
+            "https://github.com/me/lemma/releases/latest"
+        );
 
         assert!(parse_release(&release_json("nightly", evil), "me/lemma", WEB).is_none());
         let mut pre = release_json("v0.3.0", evil);
@@ -315,14 +358,24 @@ mod tests {
                 let mut buf = [0u8; 4096];
                 let n = s.read(&mut buf).unwrap_or(0);
                 let req = String::from_utf8_lossy(&buf[..n]).to_string();
-                let path = req.lines().next().unwrap_or("").split_whitespace().nth(1).unwrap_or("").to_string();
+                let path = req
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("")
+                    .to_string();
                 let (code, body) = routes
                     .iter()
                     .find(|(p, ..)| path.contains(p))
                     .map(|(_, c, b)| (*c, b.clone()))
                     .unwrap_or((404, Vec::new()));
-                let mut reply =
-                    format!("HTTP/1.1 {code} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).into_bytes();
+                let mut reply = format!(
+                    "HTTP/1.1 {code} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                )
+                .into_bytes();
                 reply.extend_from_slice(&body);
                 let _ = s.write_all(&reply);
             }
@@ -354,17 +407,26 @@ mod tests {
 
     #[test]
     fn server_errors_and_bad_json_are_errors() {
-        let api = serve(vec![("/repos/me/a/", 500, b"oops".to_vec()), ("/repos/me/b/", 200, b"not json".to_vec())]);
+        let api = serve(vec![
+            ("/repos/me/a/", 500, b"oops".to_vec()),
+            ("/repos/me/b/", 200, b"not json".to_vec()),
+        ]);
         let u = Updater::new(&api, WEB);
         assert!(u.latest("me/a").is_err());
         assert!(u.latest("me/b").is_err());
-        assert!(Updater::new("http://127.0.0.1:1", WEB).latest("me/a").is_err());
+        assert!(Updater::new("http://127.0.0.1:1", WEB)
+            .latest("me/a")
+            .is_err());
     }
 
     #[test]
     fn downloads_atomically_and_only_from_the_repo() {
         let installer = vec![b'M', b'Z', 1, 2, 3, 4, 5, 6];
-        let web = serve(vec![("/me/lemma/releases/download/v0.2.0/Lemma-setup.exe", 200, installer.clone())]);
+        let web = serve(vec![(
+            "/me/lemma/releases/download/v0.2.0/Lemma-setup.exe",
+            200,
+            installer.clone(),
+        )]);
         let u = Updater::new("http://127.0.0.1:1", &web);
         let dir = tmp("dl");
         let dest = dir.join("Lemma-setup.exe");
@@ -375,18 +437,36 @@ mod tests {
 
         // outside the repo's release downloads: refused before any request
         let other = dir.join("x.exe");
-        assert!(u.download("me/lemma", "https://evil.example/Lemma-setup.exe", &other).is_err());
-        assert!(u.download("me/lemma", &format!("{web}/someone/else/releases/download/v1/a.exe"), &other).is_err());
+        assert!(u
+            .download("me/lemma", "https://evil.example/Lemma-setup.exe", &other)
+            .is_err());
+        assert!(u
+            .download(
+                "me/lemma",
+                &format!("{web}/someone/else/releases/download/v1/a.exe"),
+                &other
+            )
+            .is_err());
         assert!(!other.exists());
 
         // 404 leaves nothing behind
         let missing = dir.join("m.exe");
-        assert!(u.download("me/lemma", &format!("{web}/me/lemma/releases/download/v9/none.exe"), &missing).is_err());
+        assert!(u
+            .download(
+                "me/lemma",
+                &format!("{web}/me/lemma/releases/download/v9/none.exe"),
+                &missing
+            )
+            .is_err());
         assert!(!missing.exists() && !missing.with_extension("part").exists());
     }
 
     fn rel(version: &str) -> Release {
-        Release { version: version.into(), page_url: "https://github.com/me/lemma/releases/latest".into(), installer_url: None }
+        Release {
+            version: version.into(),
+            page_url: "https://github.com/me/lemma/releases/latest".into(),
+            installer_url: None,
+        }
     }
 
     #[test]
@@ -398,14 +478,32 @@ mod tests {
 
     #[test]
     fn verdicts_tell_the_cases_apart() {
-        assert_eq!(verdict(Ok(Latest::Found(rel("0.16.5"))), "0.16.5"), Verdict::UpToDate);
-        assert_eq!(verdict(Ok(Latest::Found(rel("0.16.4"))), "0.16.5"), Verdict::UpToDate);
-        assert_eq!(verdict(Ok(Latest::Found(rel("0.16.6"))), "0.16.5"), Verdict::Available(rel("0.16.6")));
+        assert_eq!(
+            verdict(Ok(Latest::Found(rel("0.16.5"))), "0.16.5"),
+            Verdict::UpToDate
+        );
+        assert_eq!(
+            verdict(Ok(Latest::Found(rel("0.16.4"))), "0.16.5"),
+            Verdict::UpToDate
+        );
+        assert_eq!(
+            verdict(Ok(Latest::Found(rel("0.16.6"))), "0.16.5"),
+            Verdict::Available(rel("0.16.6"))
+        );
         // a local 0.1.0 build is older than any published 0.N.build
-        assert!(matches!(verdict(Ok(Latest::Found(rel("0.16.1"))), "0.1.0"), Verdict::Available(_)));
+        assert!(matches!(
+            verdict(Ok(Latest::Found(rel("0.16.1"))), "0.1.0"),
+            Verdict::Available(_)
+        ));
         assert_eq!(verdict(Ok(Latest::NoRelease), "0.1.0"), Verdict::NoRelease);
-        assert_eq!(verdict(Ok(Latest::Unusable("nightly".into())), "0.1.0"), Verdict::Unusable("nightly".into()));
-        assert_eq!(verdict(Err("timeout".into()), "0.1.0"), Verdict::Failed("timeout".into()));
+        assert_eq!(
+            verdict(Ok(Latest::Unusable("nightly".into())), "0.1.0"),
+            Verdict::Unusable("nightly".into())
+        );
+        assert_eq!(
+            verdict(Err("timeout".into()), "0.1.0"),
+            Verdict::Failed("timeout".into())
+        );
     }
 
     #[test]
@@ -424,13 +522,18 @@ mod tests {
             assert!(titles.insert(title), "each case reads differently");
             assert!(v.log_line("me/lemma", "0.16.5").starts_with("me/lemma:"));
         }
-        assert!(Verdict::Failed("timeout".into()).log_line("me/lemma", "1").contains("timeout"));
+        assert!(Verdict::Failed("timeout".into())
+            .log_line("me/lemma", "1")
+            .contains("timeout"));
     }
 
     #[test]
     fn a_prerelease_or_odd_tag_is_unusable_not_missing() {
         let body = serde_json::to_vec(&json!({"tag_name": "nightly", "assets": []})).unwrap();
         let api = serve(vec![("/repos/me/lemma/releases/latest", 200, body)]);
-        assert_eq!(Updater::new(&api, WEB).latest("me/lemma").unwrap(), Latest::Unusable("nightly".into()));
+        assert_eq!(
+            Updater::new(&api, WEB).latest("me/lemma").unwrap(),
+            Latest::Unusable("nightly".into())
+        );
     }
 }

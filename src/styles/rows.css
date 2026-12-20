@@ -100,3 +100,13 @@
 .row.mini .artist {
   font-size: 11.5px;
 }
+.zchip {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  font-size: 11px;
+  background: rgb(var(--fg) / 0.12);
+}
+.clock .zchip:first-child {
+  margin-left: 0;
+}

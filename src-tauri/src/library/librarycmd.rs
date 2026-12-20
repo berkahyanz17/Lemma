@@ -57,6 +57,8 @@ pub fn library_set(settings: State<'_, Settings>, root: Option<String>) -> Optio
 /// Windows' folder picker. Returns the chosen folder, or None if it was cancelled.
 #[tauri::command]
 pub async fn pick_folder() -> Option<String> {
-    let picked = tauri::async_runtime::spawn_blocking(crate::shell::startup::pick_folder).await.ok()?;
+    let picked = tauri::async_runtime::spawn_blocking(crate::shell::startup::pick_folder)
+        .await
+        .ok()?;
     picked.map(|p| p.to_string_lossy().into_owned())
 }

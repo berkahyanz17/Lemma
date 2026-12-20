@@ -12,7 +12,8 @@ use windows::Win32::Media::Audio::{
     AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK,
 };
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
+    COINIT_MULTITHREADED,
 };
 
 use crate::viz::{downmix, i16_to_f32, Analyzer, BANDS};
@@ -27,7 +28,11 @@ const SILENT_HEARTBEAT: Duration = Duration::from_millis(250);
 
 /// Blocks forever: waits until `wanted()`, captures while it stays true, repeats.
 /// `emit` gets the bar levels; `log` gets one line per new problem.
-pub fn capture(wanted: impl Fn() -> bool, mut emit: impl FnMut([f32; BANDS]), mut log: impl FnMut(&str)) {
+pub fn capture(
+    wanted: impl Fn() -> bool,
+    mut emit: impl FnMut([f32; BANDS]),
+    mut log: impl FnMut(&str),
+) {
     let mut last_problem = String::new();
     loop {
         if !wanted() {
@@ -77,7 +82,14 @@ unsafe fn session(wanted: &impl Fn() -> bool, emit: &mut impl FnMut([f32; BANDS]
     // Loopback in shared mode delivers the engine's mix format: 32-bit float on practically every system.
     let init = if bits == 32 || bits == 16 {
         // 100 ms buffer, in 100-nanosecond units
-        client.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 1_000_000, 0, fmt, None)
+        client.Initialize(
+            AUDCLNT_SHAREMODE_SHARED,
+            AUDCLNT_STREAMFLAGS_LOOPBACK,
+            1_000_000,
+            0,
+            fmt,
+            None,
+        )
     } else {
         Err(Error::from(E_FAIL))
     };
@@ -86,7 +98,16 @@ unsafe fn session(wanted: &impl Fn() -> bool, emit: &mut impl FnMut([f32; BANDS]
 
     let capture: IAudioCaptureClient = client.GetService()?;
     client.Start()?;
-    let result = read_loop(wanted, emit, &enumerator, &device_id, &capture, rate, channels, bits);
+    let result = read_loop(
+        wanted,
+        emit,
+        &enumerator,
+        &device_id,
+        &capture,
+        rate,
+        channels,
+        bits,
+    );
     let _ = client.Stop();
     result
 }
@@ -123,7 +144,10 @@ unsafe fn read_loop(
             } else if bits == 32 {
                 downmix(std::slice::from_raw_parts(data as *const f32, n), channels)
             } else {
-                downmix(&i16_to_f32(std::slice::from_raw_parts(data as *const i16, n)), channels)
+                downmix(
+                    &i16_to_f32(std::slice::from_raw_parts(data as *const i16, n)),
+                    channels,
+                )
             };
             capture.ReleaseBuffer(frames)?;
             analyzer.push(&mono);
@@ -184,7 +208,14 @@ unsafe fn record_session(
     let channels = ((*fmt).nChannels as usize).max(1);
     let bits = (*fmt).wBitsPerSample;
     let init = if bits == 32 || bits == 16 {
-        client.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 1_000_000, 0, fmt, None)
+        client.Initialize(
+            AUDCLNT_SHAREMODE_SHARED,
+            AUDCLNT_STREAMFLAGS_LOOPBACK,
+            1_000_000,
+            0,
+            fmt,
+            None,
+        )
     } else {
         Err(Error::from(E_FAIL))
     };

@@ -9,12 +9,17 @@ use crate::lyrics::lrc::Query;
 use crate::media::vlc::PlaylistItem;
 
 /// File-name extensions VLC leaves on the display name of untagged files.
-const AUDIO_EXTS: &[&str] = &["mp3", "flac", "m4a", "wav", "ogg", "opus", "aac", "wma", "mp4", "webm"];
+const AUDIO_EXTS: &[&str] = &[
+    "mp3", "flac", "m4a", "wav", "ogg", "opus", "aac", "wma", "mp4", "webm",
+];
 
 /// "Song.mp3" -> "Song"; anything else unchanged.
 fn strip_audio_ext(name: &str) -> &str {
     let p = Path::new(name);
-    match (p.file_stem().and_then(|s| s.to_str()), p.extension().and_then(|e| e.to_str())) {
+    match (
+        p.file_stem().and_then(|s| s.to_str()),
+        p.extension().and_then(|e| e.to_str()),
+    ) {
         (Some(stem), Some(ext)) if AUDIO_EXTS.iter().any(|a| a.eq_ignore_ascii_case(ext)) => stem,
         _ => name,
     }
@@ -110,52 +115,101 @@ mod tests {
         assert_eq!(qs[0].duration_s, 261);
         assert_eq!(qs[0].file, Some(PathBuf::from("C:/Music/Halo.mp3")));
         assert_eq!(qs[1].title, "Beyoncé - Halo");
-        assert_eq!(qs[2].title, "Weird.name.v2", "only real audio extensions are stripped");
+        assert_eq!(
+            qs[2].title, "Weird.name.v2",
+            "only real audio extensions are stripped"
+        );
         assert!(qs.iter().all(|q| q.artist.is_empty()));
         assert_ne!(qs[0].key, qs[1].key);
     }
 
     #[test]
     fn upcoming_are_the_next_few_after_the_playing_one() {
-        let items: Vec<PlaylistItem> = (0..6).map(|i| item(&format!("S{i}"), 100, &format!("C:/M/{i}.mp3"))).collect();
+        let items: Vec<PlaylistItem> = (0..6)
+            .map(|i| item(&format!("S{i}"), 100, &format!("C:/M/{i}.mp3")))
+            .collect();
         let titles = |qs: Vec<Query>| qs.into_iter().map(|q| q.title).collect::<Vec<_>>();
-        assert_eq!(titles(upcoming(&items, Path::new("C:/M/1.mp3"), 3)), ["S2", "S3", "S4"]);
-        assert_eq!(titles(upcoming(&items, Path::new("C:/M/4.mp3"), 3)), ["S5"], "stops at the end of the list");
+        assert_eq!(
+            titles(upcoming(&items, Path::new("C:/M/1.mp3"), 3)),
+            ["S2", "S3", "S4"]
+        );
+        assert_eq!(
+            titles(upcoming(&items, Path::new("C:/M/4.mp3"), 3)),
+            ["S5"],
+            "stops at the end of the list"
+        );
         assert!(upcoming(&items, Path::new("C:/M/5.mp3"), 3).is_empty());
-        assert!(upcoming(&items, Path::new("C:/M/other.mp3"), 3).is_empty(), "unknown file: nothing guessed");
+        assert!(
+            upcoming(&items, Path::new("C:/M/other.mp3"), 3).is_empty(),
+            "unknown file: nothing guessed"
+        );
         assert!(upcoming(&[], Path::new("C:/M/1.mp3"), 3).is_empty());
     }
 
     #[test]
     fn runs_everything_and_reports_progress() {
-        let qs = queries(&(0..5).map(|i| item(&format!("S{i}"), 100, &format!("C:/M/{i}.mp3"))).collect::<Vec<_>>());
+        let qs = queries(
+            &(0..5)
+                .map(|i| item(&format!("S{i}"), 100, &format!("C:/M/{i}.mp3")))
+                .collect::<Vec<_>>(),
+        );
         let stop = AtomicBool::new(false);
         let mut seen = Vec::new();
-        let s = run(&qs, &stop, Duration::ZERO, |q| q.title != "S2", |d, t, f| seen.push((d, t, f)));
-        assert_eq!(s, Summary { total: 5, done: 5, found: 4, stopped: false });
+        let s = run(
+            &qs,
+            &stop,
+            Duration::ZERO,
+            |q| q.title != "S2",
+            |d, t, f| seen.push((d, t, f)),
+        );
+        assert_eq!(
+            s,
+            Summary {
+                total: 5,
+                done: 5,
+                found: 4,
+                stopped: false
+            }
+        );
         assert_eq!(seen.first(), Some(&(0, 5, 0)));
         assert_eq!(seen.last(), Some(&(5, 5, 4)));
     }
 
     #[test]
     fn can_be_stopped_midway() {
-        let qs = queries(&(0..10).map(|i| item(&format!("S{i}"), 100, &format!("C:/M/{i}.mp3"))).collect::<Vec<_>>());
+        let qs = queries(
+            &(0..10)
+                .map(|i| item(&format!("S{i}"), 100, &format!("C:/M/{i}.mp3")))
+                .collect::<Vec<_>>(),
+        );
         let stop = AtomicBool::new(false);
         let mut calls = 0;
-        let s = run(&qs, &stop, Duration::ZERO, |_| {
-            calls += 1;
-            if calls == 3 {
-                stop.store(true, Ordering::Relaxed);
-            }
-            true
-        }, |_, _, _| {});
+        let s = run(
+            &qs,
+            &stop,
+            Duration::ZERO,
+            |_| {
+                calls += 1;
+                if calls == 3 {
+                    stop.store(true, Ordering::Relaxed);
+                }
+                true
+            },
+            |_, _, _| {},
+        );
         assert!(s.stopped);
         assert_eq!((s.done, s.found), (3, 3));
     }
 
     #[test]
     fn empty_playlist_is_fine() {
-        let s = run(&[], &AtomicBool::new(false), Duration::ZERO, |_| true, |_, _, _| {});
+        let s = run(
+            &[],
+            &AtomicBool::new(false),
+            Duration::ZERO,
+            |_| true,
+            |_, _, _| {},
+        );
         assert_eq!(s, Summary::default());
     }
 }

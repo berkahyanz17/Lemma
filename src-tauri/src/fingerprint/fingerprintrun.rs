@@ -70,8 +70,15 @@ impl Applied {
 /// The automatic pass: a playing VLC file with thin tags and no saved name is named once per run,
 /// when an AcoustID key is saved. Cheap checks only; the work runs on its own thread.
 pub fn maybe_auto(app: &AppHandle, s: &MediaState, was_named: bool) {
-    let Some(file) = s.file.as_deref() else { return };
-    if !s.active || !s.playing || was_named || !names::untagged(&s.title, &s.artist) || BUSY.load(Ordering::Relaxed) {
+    let Some(file) = s.file.as_deref() else {
+        return;
+    };
+    if !s.active
+        || !s.playing
+        || was_named
+        || !names::untagged(&s.title, &s.artist)
+        || BUSY.load(Ordering::Relaxed)
+    {
         return;
     }
     if app.state::<Settings>().get().acoustid_key.is_none() {
@@ -79,7 +86,10 @@ pub fn maybe_auto(app: &AppHandle, s: &MediaState, was_named: bool) {
     }
     {
         let mut tried = TRIED.lock().unwrap_or_else(|e| e.into_inner());
-        if !tried.get_or_insert_with(HashSet::new).insert(file.to_path_buf()) {
+        if !tried
+            .get_or_insert_with(HashSet::new)
+            .insert(file.to_path_buf())
+        {
             return;
         }
     }
@@ -96,13 +106,17 @@ pub fn name_file(app: &AppHandle, file: PathBuf, length_hint_s: u64, manual: boo
         return;
     }
     let app = app.clone();
-    let spawned = std::thread::Builder::new().name("lemma-fingerprint".into()).spawn(move || {
-        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&app, &file, length_hint_s, manual)));
-        if done.is_err() {
-            log("naming panicked; see crash.log");
-        }
-        BUSY.store(false, Ordering::Relaxed);
-    });
+    let spawned = std::thread::Builder::new()
+        .name("lemma-fingerprint".into())
+        .spawn(move || {
+            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                work(&app, &file, length_hint_s, manual)
+            }));
+            if done.is_err() {
+                log("naming panicked; see crash.log");
+            }
+            BUSY.store(false, Ordering::Relaxed);
+        });
     if spawned.is_err() {
         BUSY.store(false, Ordering::Relaxed);
     }
@@ -120,7 +134,10 @@ fn work(app: &AppHandle, file: &Path, length_hint_s: u64, manual: bool) {
         return;
     };
     say("Naming this file", "Listening to the file...");
-    let name = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let name = file
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
     let decoded = match decode::decode(file, SECONDS) {
         Ok(d) => d,
         Err(e) => {
@@ -129,7 +146,11 @@ fn work(app: &AppHandle, file: &Path, length_hint_s: u64, manual: bool) {
             return;
         }
     };
-    let length = if decoded.duration_s > 0 { decoded.duration_s } else { length_hint_s };
+    let length = if decoded.duration_s > 0 {
+        decoded.duration_s
+    } else {
+        length_hint_s
+    };
     if length == 0 {
         log(&format!("{name}: length unknown"));
         say("Couldn't name this file", "Its length is unknown.");
@@ -145,9 +166,19 @@ fn work(app: &AppHandle, file: &Path, length_hint_s: u64, manual: bool) {
     };
     match acoustid::lookup(acoustid::ENDPOINT, &key, length, &print) {
         Ok(Some(f)) => {
-            log(&format!("{name}: {} - {} ({}) score {:.2}", f.artist, f.title, f.album, f.score));
-            let pick = Pick { title: f.title.clone(), artist: f.artist.clone(), album: f.album.clone(), duration_s: length };
-            let saved = names_path(app).ok_or("no place to save it".to_string()).and_then(|p| names::set(&p, file, Some(&pick)));
+            log(&format!(
+                "{name}: {} - {} ({}) score {:.2}",
+                f.artist, f.title, f.album, f.score
+            ));
+            let pick = Pick {
+                title: f.title.clone(),
+                artist: f.artist.clone(),
+                album: f.album.clone(),
+                duration_s: length,
+            };
+            let saved = names_path(app)
+                .ok_or("no place to save it".to_string())
+                .and_then(|p| names::set(&p, file, Some(&pick)));
             if let Err(e) = saved {
                 log(&format!("{name}: not saved: {e}"));
                 say("Found it, but not saved", &e);
@@ -156,7 +187,11 @@ fn work(app: &AppHandle, file: &Path, length_hint_s: u64, manual: bool) {
             NAMES_EPOCH.fetch_add(1, Ordering::Relaxed);
             // Lyrics and cover look the track up again under its real name.
             RETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
-            flash(app, "Named from the sound", &format!("{} - {}", f.artist, f.title));
+            flash(
+                app,
+                "Named from the sound",
+                &format!("{} - {}", f.artist, f.title),
+            );
         }
         Ok(None) => {
             log(&format!("{name}: no sure match"));
@@ -164,7 +199,11 @@ fn work(app: &AppHandle, file: &Path, length_hint_s: u64, manual: bool) {
         }
         Err(acoustid::Fail::Blocked(why)) => {
             log(&format!("{name}: {why}"));
-            flash(app, "AcoustID refused the key", "Check it in Identify setup.");
+            flash(
+                app,
+                "AcoustID refused the key",
+                "Check it in Identify setup.",
+            );
             let _ = app.emit("lemma://setup", "identify");
         }
         Err(acoustid::Fail::Other(why)) => {
@@ -175,7 +214,10 @@ fn work(app: &AppHandle, file: &Path, length_hint_s: u64, manual: bool) {
                     set.remove(file);
                 }
             }
-            say("Couldn't reach AcoustID", "Check the connection and try again.");
+            say(
+                "Couldn't reach AcoustID",
+                "Check the connection and try again.",
+            );
         }
     }
 }
@@ -206,7 +248,8 @@ pub fn acoustid_key_save(app: AppHandle, key: String) -> Option<String> {
     if k.chars().any(char::is_whitespace) || k.len() > 100 {
         return Some("That doesn't look like a key.".into());
     }
-    app.state::<Settings>().update(|c| c.acoustid_key = (!k.is_empty()).then_some(k));
+    app.state::<Settings>()
+        .update(|c| c.acoustid_key = (!k.is_empty()).then_some(k));
     if let Ok(mut t) = TRIED.lock() {
         *t = None;
     }

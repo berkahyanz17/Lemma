@@ -65,7 +65,9 @@ impl Config {
             }
         }
         // ISLAND_VLC_PASSWORD is the name from before the app was renamed.
-        if let Ok(pw) = std::env::var("LEMMA_VLC_PASSWORD").or_else(|_| std::env::var("ISLAND_VLC_PASSWORD")) {
+        if let Ok(pw) =
+            std::env::var("LEMMA_VLC_PASSWORD").or_else(|_| std::env::var("ISLAND_VLC_PASSWORD"))
+        {
             cfg.password = pw;
         }
         cfg
@@ -115,7 +117,9 @@ fn save_connection_at(path: &std::path::Path, port: u32, password: &str) -> Resu
         .filter(|p| *p != 0)
         .ok_or_else(|| "The port must be a number from 1 to 65535.".to_string())?;
     if password.chars().count() > MAX_PASSWORD_LEN || password.chars().any(char::is_control) {
-        return Err("That password can't be used (too long, or it contains control characters).".into());
+        return Err(
+            "That password can't be used (too long, or it contains control characters).".into(),
+        );
     }
     crate::shell::settings::save_patch(
         path,
@@ -149,7 +153,11 @@ const VOLUME_STEP: i32 = 13;
 /// web server doesn't read it as a space.
 pub fn volume_path(steps: i32) -> String {
     let by = steps.saturating_mul(VOLUME_STEP);
-    let val = if by >= 0 { format!("%2B{by}") } else { by.to_string() };
+    let val = if by >= 0 {
+        format!("%2B{by}")
+    } else {
+        by.to_string()
+    };
     format!("/requests/status.json?command=volume&val={val}")
 }
 
@@ -255,11 +263,18 @@ impl Vlc {
             Cmd::Shuffle => "/requests/status.json?command=pl_random".to_string(),
             Cmd::Stop => "/requests/status.json?command=pl_stop".to_string(),
             Cmd::Volume(steps) => volume_path(steps),
+            Cmd::SetVolume(raw) => format!(
+                "/requests/status.json?command=volume&val={}",
+                raw.clamp(0, 512)
+            ),
             Cmd::Repeat => {
                 // Two toggles make three states; send what moves it on by one, and remember where it is
                 // until the next read says so.
                 for command in self.repeat.press_commands() {
-                    let _ = http_get(&self.cfg, &format!("/requests/status.json?command={command}"));
+                    let _ = http_get(
+                        &self.cfg,
+                        &format!("/requests/status.json?command={command}"),
+                    );
                 }
                 self.repeat = match self.repeat {
                     Repeat::Off => Repeat::All,
@@ -283,7 +298,10 @@ impl Vlc {
         } else {
             "image/png"
         };
-        Some(format!("data:{mime};base64,{}", STANDARD.encode(&resp.body)))
+        Some(format!(
+            "data:{mime};base64,{}",
+            STANDARD.encode(&resp.body)
+        ))
     }
 
     /// Local path of the playing item, if it is a local file (not a stream).
@@ -310,10 +328,22 @@ pub struct PlaylistItem {
 /// Every local file in the playlist (streams are skipped), each once, in playlist order.
 pub fn playlist_items(root: &Value) -> Vec<PlaylistItem> {
     fn walk(v: &Value, out: &mut Vec<PlaylistItem>) {
-        if let Some(path) = v.get("uri").and_then(Value::as_str).and_then(file_uri_to_path) {
+        if let Some(path) = v
+            .get("uri")
+            .and_then(Value::as_str)
+            .and_then(file_uri_to_path)
+        {
             if !out.iter().any(|i| i.path == path) {
-                let duration = v.get("duration").and_then(Value::as_i64).unwrap_or(0).max(0) as u64;
-                let name = v.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+                let duration = v
+                    .get("duration")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0)
+                    .max(0) as u64;
+                let name = v
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
                 out.push(PlaylistItem {
                     name,
                     duration_s: duration,
@@ -321,7 +351,12 @@ pub fn playlist_items(root: &Value) -> Vec<PlaylistItem> {
                 });
             }
         }
-        for child in v.get("children").and_then(Value::as_array).into_iter().flatten() {
+        for child in v
+            .get("children")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             walk(child, out);
         }
     }
@@ -343,7 +378,10 @@ impl Vlc {
 /// playing file isn't in the list (nothing is guessed) or it is the last one.
 pub fn next_names(items: &[PlaylistItem], playing: &std::path::Path, n: usize) -> Vec<String> {
     match items.iter().position(|i| i.path == playing) {
-        Some(at) => items[at + 1..items.len().min(at + 1 + n)].iter().map(|i| i.name.clone()).collect(),
+        Some(at) => items[at + 1..items.len().min(at + 1 + n)]
+            .iter()
+            .map(|i| i.name.clone())
+            .collect(),
         None => Vec::new(),
     }
 }
@@ -352,9 +390,11 @@ pub fn next_names(items: &[PlaylistItem], playing: &std::path::Path, n: usize) -
 fn find_uri(root: &Value, plid: i64) -> Option<String> {
     fn walk(v: &Value, plid: i64, flagged: &mut Option<String>) -> Option<String> {
         if let Some(uri) = v.get("uri").and_then(Value::as_str) {
-            let id = v
-                .get("id")
-                .and_then(|i| i.as_str().and_then(|s| s.parse::<i64>().ok()).or_else(|| i.as_i64()));
+            let id = v.get("id").and_then(|i| {
+                i.as_str()
+                    .and_then(|s| s.parse::<i64>().ok())
+                    .or_else(|| i.as_i64())
+            });
             if plid > 0 && id == Some(plid) {
                 return Some(uri.to_string());
             }
@@ -542,7 +582,13 @@ fn response_complete(buf: &[u8]) -> bool {
 
 fn parse_response(buf: &[u8]) -> Option<Response> {
     let (head, body) = split_head(buf)?;
-    let status = head.lines().next()?.split_whitespace().nth(1)?.parse().ok()?;
+    let status = head
+        .lines()
+        .next()?
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()?;
     let content_type = header(&head, "content-type").unwrap_or("").to_string();
     let body = if is_chunked(&head) {
         dechunk(body)?
@@ -608,7 +654,10 @@ mod tests {
                 let line = req.lines().next().unwrap_or("").to_string();
                 seen.lock().unwrap().push(line.clone());
 
-                let want = format!("Authorization: Basic {}", STANDARD.encode(format!(":{password}")));
+                let want = format!(
+                    "Authorization: Basic {}",
+                    STANDARD.encode(format!(":{password}"))
+                );
                 let (code, ctype, body): (&str, &str, Vec<u8>) = if !req.contains(&want) {
                     ("401 Unauthorized", "text/plain", b"no".to_vec())
                 } else if line.contains("playlist.json") {
@@ -657,7 +706,10 @@ mod tests {
         let (port, _) = serve("pw", false);
         let s = Vlc::new(cfg(port, "pw")).read().expect("state");
         assert!(s.active && s.playing);
-        assert_eq!((s.title.as_str(), s.artist.as_str(), s.album.as_str()), ("Song", "Band", "LP"));
+        assert_eq!(
+            (s.title.as_str(), s.artist.as_str(), s.album.as_str()),
+            ("Song", "Band", "LP")
+        );
         assert_eq!((s.position_ms, s.duration_ms), (51_000, 213_000));
         assert_eq!(s.app, "VLC");
         assert_eq!(s.art.as_deref(), Some("data:image/png;base64,AQIDBA=="));
@@ -678,7 +730,10 @@ mod tests {
         let items = playlist_items(&json);
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].path, PathBuf::from("C:/Music/My Song.mp3"));
-        assert_eq!((items[0].name.as_str(), items[0].duration_s), ("My Song", 213));
+        assert_eq!(
+            (items[0].name.as_str(), items[0].duration_s),
+            ("My Song", 213)
+        );
         assert_eq!(items[1].duration_s, 0, "unknown duration (-1) becomes 0");
     }
 
@@ -693,13 +748,22 @@ mod tests {
 
     #[test]
     fn names_the_next_tracks() {
-        let mk = |n: &str, p: &str| PlaylistItem { name: n.into(), duration_s: 1, path: PathBuf::from(p) };
-        let items: Vec<PlaylistItem> = (0..5).map(|i| mk(&format!("S{i}"), &format!("C:/M/{i}.mp3"))).collect();
+        let mk = |n: &str, p: &str| PlaylistItem {
+            name: n.into(),
+            duration_s: 1,
+            path: PathBuf::from(p),
+        };
+        let items: Vec<PlaylistItem> = (0..5)
+            .map(|i| mk(&format!("S{i}"), &format!("C:/M/{i}.mp3")))
+            .collect();
         let at = |p: &str| next_names(&items, std::path::Path::new(p), 3);
         assert_eq!(at("C:/M/0.mp3"), ["S1", "S2", "S3"]);
         assert_eq!(at("C:/M/3.mp3"), ["S4"]);
         assert!(at("C:/M/4.mp3").is_empty(), "last track: nothing after it");
-        assert!(at("C:/M/other.mp3").is_empty(), "unknown file: nothing guessed");
+        assert!(
+            at("C:/M/other.mp3").is_empty(),
+            "unknown file: nothing guessed"
+        );
     }
 
     #[test]
@@ -709,20 +773,38 @@ mod tests {
         assert_eq!(s.file, Some(PathBuf::from("C:/Music/My Song.mp3")));
 
         let json: Value = serde_json::from_str(PLAYLIST).unwrap();
-        assert_eq!(find_uri(&json, 4).as_deref(), Some("file:///C:/Music/Other.mp3"));
+        assert_eq!(
+            find_uri(&json, 4).as_deref(),
+            Some("file:///C:/Music/Other.mp3")
+        );
         // Unknown id: fall back to the item VLC marks as current.
-        assert_eq!(find_uri(&json, -1).as_deref(), Some("file:///C:/Music/My%20Song.mp3"));
+        assert_eq!(
+            find_uri(&json, -1).as_deref(),
+            Some("file:///C:/Music/My%20Song.mp3")
+        );
         assert_eq!(find_uri(&Value::Null, 5), None);
     }
 
     #[test]
     fn converts_file_uris() {
         let p = |u: &str| file_uri_to_path(u);
-        assert_eq!(p("file:///C:/Music/a%20b%26c.mp3"), Some(PathBuf::from("C:/Music/a b&c.mp3")));
+        assert_eq!(
+            p("file:///C:/Music/a%20b%26c.mp3"),
+            Some(PathBuf::from("C:/Music/a b&c.mp3"))
+        );
         assert_eq!(p("FILE:///d:/x.flac"), Some(PathBuf::from("d:/x.flac")));
-        assert_eq!(p("file:///C:/%E6%9D%B1%E4%BA%AC.mp3"), Some(PathBuf::from("C:/東京.mp3")));
-        assert_eq!(p("file://server/share/dir/x.mp3"), Some(PathBuf::from(r"\\server\share\dir\x.mp3")));
-        assert_eq!(p("file:///home/me/x.mp3"), Some(PathBuf::from("/home/me/x.mp3")));
+        assert_eq!(
+            p("file:///C:/%E6%9D%B1%E4%BA%AC.mp3"),
+            Some(PathBuf::from("C:/東京.mp3"))
+        );
+        assert_eq!(
+            p("file://server/share/dir/x.mp3"),
+            Some(PathBuf::from(r"\\server\share\dir\x.mp3"))
+        );
+        assert_eq!(
+            p("file:///home/me/x.mp3"),
+            Some(PathBuf::from("/home/me/x.mp3"))
+        );
         assert_eq!(p("http://example.com/stream.mp3"), None);
         assert_eq!(p("dvd:///dev/sr0"), None);
         assert_eq!(p("file:///C:/bad%2"), None);
@@ -742,7 +824,11 @@ mod tests {
     fn wrong_password_or_no_server_gives_none() {
         let (port, _) = serve("pw", false);
         assert!(Vlc::new(cfg(port, "nope")).read().is_none());
-        let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let free = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
         assert!(Vlc::new(cfg(free, "pw")).read().is_none());
     }
 
@@ -809,7 +895,11 @@ mod tests {
         };
         let plain = st("");
         assert!(!plain.shuffle);
-        assert_eq!((plain.repeat, plain.volume), (Repeat::Off, 100), "no flags: off, and VLC's default volume");
+        assert_eq!(
+            (plain.repeat, plain.volume),
+            (Repeat::Off, 100),
+            "no flags: off, and VLC's default volume"
+        );
         let looping = st(r#""random":true,"loop":true,"repeat":false,"volume":128,"#);
         assert!(looping.shuffle);
         assert_eq!((looping.repeat, looping.volume), (Repeat::All, 50));
@@ -829,7 +919,11 @@ mod tests {
 
     #[test]
     fn backs_off_after_a_failure_then_recovers() {
-        let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let free = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
         let mut vlc = Vlc::new(cfg(free, "pw"));
         assert!(vlc.read().is_none());
         assert!(vlc.retry_at.is_some(), "failure should schedule a retry");
@@ -866,7 +960,11 @@ mod tests {
         assert!(vlc.read().is_none());
         assert_eq!(vlc.link(), Link::BadPassword);
 
-        let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let free = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
         let mut closed = Vlc::new(cfg(free, "pw"));
         assert!(closed.read().is_none());
         assert_eq!(closed.link(), Link::Down);
@@ -885,7 +983,10 @@ mod tests {
         assert!(vlc.retry_at.is_some());
         vlc.reconfigure(cfg(port, "pw"));
         assert!(vlc.retry_at.is_none());
-        assert!(vlc.read().is_some(), "asked again at once with the new password");
+        assert!(
+            vlc.read().is_some(),
+            "asked again at once with the new password"
+        );
         assert_eq!(vlc.link(), Link::Ok);
     }
 
@@ -895,12 +996,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("config.json");
-        std::fs::write(&path, r#"{"covers": false, "vlcPort": 8080, "vlcPassword": ""}"#).unwrap();
+        std::fs::write(
+            &path,
+            r#"{"covers": false, "vlcPort": 8080, "vlcPassword": ""}"#,
+        )
+        .unwrap();
 
         save_connection_at(&path, 9090, "pässword 1").unwrap();
         let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(v["vlcPort"], 9090);
-        assert_eq!(v["vlcPassword"], "pässword 1", "spaces and non-ASCII are kept as typed");
+        assert_eq!(
+            v["vlcPassword"], "pässword 1",
+            "spaces and non-ASCII are kept as typed"
+        );
         assert_eq!(v["covers"], false);
 
         for bad in [0u32, 65_536, 1_000_000] {

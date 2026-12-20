@@ -173,10 +173,14 @@ mod tests {
     #[test]
     fn fft_finds_a_pure_tone_in_the_right_bin() {
         let n = 64;
-        let mut re: Vec<f32> = (0..n).map(|i| (2.0 * PI * 5.0 * i as f32 / n as f32).cos()).collect();
+        let mut re: Vec<f32> = (0..n)
+            .map(|i| (2.0 * PI * 5.0 * i as f32 / n as f32).cos())
+            .collect();
         let mut im = vec![0.0; n];
         fft(&mut re, &mut im);
-        let mag: Vec<f32> = (0..n).map(|k| (re[k] * re[k] + im[k] * im[k]).sqrt()).collect();
+        let mag: Vec<f32> = (0..n)
+            .map(|k| (re[k] * re[k] + im[k] * im[k]).sqrt())
+            .collect();
         assert!((mag[5] - n as f32 / 2.0).abs() < 1e-2);
         assert!(mag[3] < 1e-2 && mag[8] < 1e-2);
     }
@@ -232,7 +236,9 @@ mod tests {
     #[test]
     fn bar_values_stay_in_range() {
         let mut a = Analyzer::new(48_000);
-        let noise: Vec<f32> = (0..20_000).map(|i| ((i * 7919) % 2001) as f32 / 1000.0 - 1.0).collect();
+        let noise: Vec<f32> = (0..20_000)
+            .map(|i| ((i * 7919) % 2001) as f32 / 1000.0 - 1.0)
+            .collect();
         for v in run(&mut a, &noise) {
             assert!((0.0..=1.0).contains(&v));
         }
@@ -242,7 +248,11 @@ mod tests {
     fn downmix_and_convert() {
         assert_eq!(downmix(&[1.0, 0.0, 0.5, 0.5], 2), vec![0.5, 0.5]);
         assert_eq!(downmix(&[1.0, 2.0, 3.0], 1), vec![1.0, 2.0, 3.0]);
-        assert_eq!(downmix(&[1.0, 2.0, 3.0], 2), vec![1.5], "a trailing partial frame is dropped");
+        assert_eq!(
+            downmix(&[1.0, 2.0, 3.0], 2),
+            vec![1.5],
+            "a trailing partial frame is dropped"
+        );
         assert_eq!(i16_to_f32(&[0, 16_384, -32_768]), vec![0.0, 0.5, -1.0]);
     }
 }

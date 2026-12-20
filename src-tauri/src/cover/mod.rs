@@ -33,7 +33,11 @@ pub const ITUNES: &str = "https://itunes.apple.com";
 pub const MUSICBRAINZ: &str = "https://musicbrainz.org/ws/2";
 pub const CAA: &str = "https://coverartarchive.org";
 
-const USER_AGENT: &str = concat!("Lemma/", env!("CARGO_PKG_VERSION"), " (local media overlay)");
+const USER_AGENT: &str = concat!(
+    "Lemma/",
+    env!("CARGO_PKG_VERSION"),
+    " (local media overlay)"
+);
 const TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_IMAGE_BYTES: u64 = 3 * 1024 * 1024;
 /// A store result only counts if its length is within this many seconds of the track's.
@@ -88,7 +92,11 @@ impl Cover {
     /// `data:` URL for the UI.
     pub fn data_url(&self) -> String {
         use base64::{engine::general_purpose::STANDARD, Engine};
-        format!("data:{};base64,{}", self.mime(), STANDARD.encode(&self.bytes))
+        format!(
+            "data:{};base64,{}",
+            self.mime(),
+            STANDARD.encode(&self.bytes)
+        )
     }
 }
 
@@ -145,7 +153,12 @@ fn best(cands: &[Cand], plan: &Plan, duration_s: u64, album: &str) -> Option<usi
                 (true, None) => 3,
                 // Same artist and title but another length: a different edit, maybe. Only an
                 // exact title is trusted, and not too far off.
-                (true, Some(false)) if norm(&c.title) == norm(title) && diff.is_some_and(|d| d <= LOOSE_SLACK_S) => 1,
+                (true, Some(false))
+                    if norm(&c.title) == norm(title)
+                        && diff.is_some_and(|d| d <= LOOSE_SLACK_S) =>
+                {
+                    1
+                }
                 // The artist of an untagged file is a guess, so the length has to vouch for it.
                 (false, Some(true)) if !plan.tagged => 2,
                 _ => 0,
@@ -266,7 +279,12 @@ impl Web {
 
     fn get_image(&mut self, url: &str) -> Reply<Cover> {
         let out = match self.agent.get(url).call() {
-            Ok(mut r) => match r.body_mut().with_config().limit(MAX_IMAGE_BYTES).read_to_vec() {
+            Ok(mut r) => match r
+                .body_mut()
+                .with_config()
+                .limit(MAX_IMAGE_BYTES)
+                .read_to_vec()
+            {
                 Ok(b) => match Cover::from_bytes(b) {
                     Some(c) => Reply::Ok(c),
                     None => Reply::Failed("not a JPEG/PNG image".into()),
@@ -309,7 +327,11 @@ impl Web {
                         Some(Cand {
                             title: r.get("trackName")?.as_str()?.to_string(),
                             artist: r.get("artistName")?.as_str()?.to_string(),
-                            album: r.get("collectionName").and_then(Value::as_str).unwrap_or("").to_string(),
+                            album: r
+                                .get("collectionName")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string(),
                             length_s: r
                                 .get("trackTimeMillis")
                                 .and_then(Value::as_f64)
@@ -329,7 +351,10 @@ impl Web {
                 self.get_image(&cands[i].art_url.clone())
             }
             None => {
-                self.steps.push(format!("  no convincing match among {} result(s)", cands.len()));
+                self.steps.push(format!(
+                    "  no convincing match among {} result(s)",
+                    cands.len()
+                ));
                 Reply::Missing
             }
         }
@@ -359,7 +384,12 @@ impl Web {
         };
         // (release group id, it is the known album, it is a compilation)
         let mut groups: Vec<(String, bool, bool)> = Vec::new();
-        for rec in v.get("recordings").and_then(Value::as_array).into_iter().flatten() {
+        for rec in v
+            .get("recordings")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             let title = rec.get("title").and_then(Value::as_str).unwrap_or("");
             let artist = rec
                 .get("artist-credit")
@@ -368,7 +398,10 @@ impl Web {
                 .and_then(|c| c.get("name"))
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            let length_s = rec.get("length").and_then(Value::as_f64).map(|ms| ms / 1000.0);
+            let length_s = rec
+                .get("length")
+                .and_then(Value::as_f64)
+                .map(|ms| ms / 1000.0);
             let cand = Cand {
                 title: title.into(),
                 artist: artist.into(),
@@ -379,7 +412,12 @@ impl Web {
             if best(std::slice::from_ref(&cand), plan, duration_s, "").is_none() {
                 continue;
             }
-            for rel in rec.get("releases").and_then(Value::as_array).into_iter().flatten() {
+            for rel in rec
+                .get("releases")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
                 let group = rel.get("release-group");
                 let Some(id) = group.and_then(|g| g.get("id")).and_then(Value::as_str) else {
                     continue;
@@ -396,7 +434,11 @@ impl Web {
                 let compilation = group
                     .and_then(|g| g.get("secondary-types"))
                     .and_then(Value::as_array)
-                    .is_some_and(|t| t.iter().filter_map(Value::as_str).any(|x| x.eq_ignore_ascii_case("compilation")));
+                    .is_some_and(|t| {
+                        t.iter()
+                            .filter_map(Value::as_str)
+                            .any(|x| x.eq_ignore_ascii_case("compilation"))
+                    });
                 groups.push((id.to_string(), on_album, compilation));
             }
         }
@@ -408,7 +450,10 @@ impl Web {
         groups.sort_by_key(|(_, on_album, compilation)| (!*on_album, *compilation));
         let groups: Vec<String> = groups.into_iter().map(|(id, _, _)| id).collect();
         for id in groups.into_iter().take(MB_RELEASE_GROUPS) {
-            let url = format!("{}/release-group/{id}/front-500", self.ep.caa.trim_end_matches('/'));
+            let url = format!(
+                "{}/release-group/{id}/front-500",
+                self.ep.caa.trim_end_matches('/')
+            );
             match self.get_image(&url) {
                 Reply::Ok(c) => return Reply::Ok(c),
                 Reply::Missing => continue,
@@ -493,8 +538,16 @@ impl Resolver {
             .as_deref()
             .and_then(|p| picks::get(p, &picks::key_for(q.file.as_deref(), &q.title, &q.artist)));
         let (plans, album, duration_s) = match &pick {
-            Some(p) => (vec![lrc::pick_plan(&p.title, &p.artist)], p.album.trim().to_string(), 0),
-            None => (lrc::plans(&q.title, &q.artist, q.file.as_deref()), q.album.trim().to_string(), q.duration_s),
+            Some(p) => (
+                vec![lrc::pick_plan(&p.title, &p.artist)],
+                p.album.trim().to_string(),
+                0,
+            ),
+            None => (
+                lrc::plans(&q.title, &q.artist, q.file.as_deref()),
+                q.album.trim().to_string(),
+                q.duration_s,
+            ),
         };
         if plans.is_empty() {
             return None;
@@ -504,7 +557,9 @@ impl Resolver {
             q.title,
             q.artist,
             q.duration_s,
-            q.file.as_deref().map_or("-".into(), |f| f.display().to_string()),
+            q.file
+                .as_deref()
+                .map_or("-".into(), |f| f.display().to_string()),
         ));
         if let Some(p) = &pick {
             self.note(format!("  your pick: {} - {}", p.artist, p.title));
@@ -512,15 +567,26 @@ impl Resolver {
 
         // The library first, under every reading of the track's name (see lrc::Resolver::resolve).
         let stored: Vec<PathBuf> = match &self.store {
-            Some(dir) => plans.iter().flat_map(|p| candidates(dir, &p.name)).collect(),
+            Some(dir) => plans
+                .iter()
+                .flat_map(|p| candidates(dir, &p.name))
+                .collect(),
             None => Vec::new(),
         };
-        let beside = if pick.is_some() { Vec::new() } else { self.beside_candidates(q) };
+        let beside = if pick.is_some() {
+            Vec::new()
+        } else {
+            self.beside_candidates(q)
+        };
         for (path, what) in stored
             .into_iter()
             .map(|p| (p, "the library"))
             .chain(beside.into_iter().map(|p| (p, "image next to the file")))
-            .chain(self.cache_candidates(&plans[0].name).into_iter().map(|p| (p, "cached copy")))
+            .chain(
+                self.cache_candidates(&plans[0].name)
+                    .into_iter()
+                    .map(|p| (p, "cached copy")),
+            )
         {
             if let Some(c) = read_image(&path) {
                 self.note(format!("  using the {what}: {}", path.display()));
@@ -539,11 +605,21 @@ impl Resolver {
             self.note(format!("  {step}"));
         }
         // With a pick the cover is not saved next to the music file (that name belongs to the guess).
-        let q_saved = if pick.is_some() { Query { file: None, ..q.clone() } } else { q.clone() };
+        let q_saved = if pick.is_some() {
+            Query {
+                file: None,
+                ..q.clone()
+            }
+        } else {
+            q.clone()
+        };
         match found {
             Reply::Ok(cover) => {
                 let saved = self.save(&q_saved, &plans[0].name, &cover);
-                self.note(format!("  result: FOUND, {} bytes, {saved}", cover.bytes.len()));
+                self.note(format!(
+                    "  result: FOUND, {} bytes, {saved}",
+                    cover.bytes.len()
+                ));
                 Some(cover)
             }
             Reply::Missing => {
@@ -641,7 +717,10 @@ fn read_image(path: &Path) -> Option<Cover> {
 }
 
 fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut f = fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
     f.write_all(bytes)
 }
 
@@ -678,7 +757,14 @@ mod tests {
                 let mut buf = [0u8; 4096];
                 let n = std::io::Read::read(&mut s, &mut buf).unwrap_or(0);
                 let req = String::from_utf8_lossy(&buf[..n]).to_string();
-                let path = req.lines().next().unwrap_or("").split_whitespace().nth(1).unwrap_or("").to_string();
+                let path = req
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("")
+                    .to_string();
                 log.lock().unwrap().push(path.clone());
                 let hit = routes.iter().find(|(pat, ..)| path.contains(pat));
                 let mut reply = match hit {
@@ -714,7 +800,12 @@ mod tests {
                 )
             })
             .collect();
-        format!(r#"{{"resultCount":{},"results":[{}]}}"#, items.len(), items.join(",")).into_bytes()
+        format!(
+            r#"{{"resultCount":{},"results":[{}]}}"#,
+            items.len(),
+            items.join(",")
+        )
+        .into_bytes()
     }
 
     fn tmp(name: &str) -> PathBuf {
@@ -769,8 +860,20 @@ mod tests {
     #[test]
     fn picks_the_same_song_not_a_cover_version() {
         let cands = vec![
-            Cand { title: "Halo".into(), artist: "Some Cover Band".into(), album: String::new(), length_s: Some(200.0), art_url: "a".into() },
-            Cand { title: "Halo".into(), artist: "Beyoncé".into(), album: String::new(), length_s: Some(261.0), art_url: "b".into() },
+            Cand {
+                title: "Halo".into(),
+                artist: "Some Cover Band".into(),
+                album: String::new(),
+                length_s: Some(200.0),
+                art_url: "a".into(),
+            },
+            Cand {
+                title: "Halo".into(),
+                artist: "Beyoncé".into(),
+                album: String::new(),
+                length_s: Some(261.0),
+                art_url: "b".into(),
+            },
         ];
         // artist and length both agree with the second one
         assert_eq!(best(&cands, &plan_of("Halo", "Beyoncé"), 262, ""), Some(1));
@@ -780,7 +883,13 @@ mod tests {
 
     #[test]
     fn bare_title_needs_the_length_to_agree() {
-        let cands = vec![Cand { title: "Best Part".into(), artist: "Daniel Caesar".into(), album: String::new(), length_s: Some(209.0), art_url: "a".into() }];
+        let cands = vec![Cand {
+            title: "Best Part".into(),
+            artist: "Daniel Caesar".into(),
+            album: String::new(),
+            length_s: Some(209.0),
+            art_url: "a".into(),
+        }];
         assert_eq!(best(&cands, &plan_of("Best Part", ""), 209, ""), Some(0));
         assert_eq!(best(&cands, &plan_of("Best Part", ""), 300, ""), None);
         assert_eq!(best(&cands, &plan_of("Best Part", ""), 0, ""), None);
@@ -788,7 +897,13 @@ mod tests {
 
     #[test]
     fn rejects_a_different_song_by_the_same_artist() {
-        let cands = vec![Cand { title: "Other Song".into(), artist: "Beyoncé".into(), album: String::new(), length_s: Some(261.0), art_url: "a".into() }];
+        let cands = vec![Cand {
+            title: "Other Song".into(),
+            artist: "Beyoncé".into(),
+            album: String::new(),
+            length_s: Some(261.0),
+            art_url: "a".into(),
+        }];
         assert_eq!(best(&cands, &plan_of("Halo", "Beyoncé"), 261, ""), None);
     }
 
@@ -810,12 +925,19 @@ mod tests {
         let (base2, seen2) = serve(vec![(
             "/search",
             200,
-            itunes_json(&[
-                ("Halo", "Beyoncé", 261_000, &format!("{img_base}/x/100x100bb.jpg")),
-            ]),
+            itunes_json(&[(
+                "Halo",
+                "Beyoncé",
+                261_000,
+                &format!("{img_base}/x/100x100bb.jpg"),
+            )]),
             "application/json",
         )]);
-        let ep = Endpoints { itunes: base2, musicbrainz: "http://127.0.0.1:1".into(), caa: "http://127.0.0.1:1".into() };
+        let ep = Endpoints {
+            itunes: base2,
+            musicbrainz: "http://127.0.0.1:1".into(),
+            caa: "http://127.0.0.1:1".into(),
+        };
         let mut r = resolver(ep, Some(dir.join("cache")));
         let q = query(&dir, "Halo", "Beyoncé", 261);
         let got = r.resolve(&q).expect("cover");
@@ -838,17 +960,29 @@ mod tests {
         let (base, seen) = serve(vec![(
             "/search",
             200,
-            itunes_json(&[("Halo", "Beyoncé", 261_000, &format!("{img_base}/x/100x100bb.jpg"))]),
+            itunes_json(&[(
+                "Halo",
+                "Beyoncé",
+                261_000,
+                &format!("{img_base}/x/100x100bb.jpg"),
+            )]),
             "application/json",
         )]);
-        let ep = Endpoints { itunes: base, musicbrainz: "http://127.0.0.1:1".into(), caa: "http://127.0.0.1:1".into() };
+        let ep = Endpoints {
+            itunes: base,
+            musicbrainz: "http://127.0.0.1:1".into(),
+            caa: "http://127.0.0.1:1".into(),
+        };
         let mut r = resolver(ep, Some(dir.join("cache")));
         r.set_store(Some(store.clone()));
         let q = query(&dir, "Halo", "Beyoncé", 261);
         assert!(r.resolve(&q).is_some());
         assert!(r.used_network && !r.failed);
         assert_eq!(fs::read(store.join("Beyoncé - Halo.jpg")).unwrap(), jpeg());
-        assert!(!dir.join("Halo.jpg").exists(), "nothing is written beside the file");
+        assert!(
+            !dir.join("Halo.jpg").exists(),
+            "nothing is written beside the file"
+        );
         let n = seen.lock().unwrap().len();
 
         // the same song somewhere else is answered from the library without a request
@@ -862,7 +996,11 @@ mod tests {
     fn a_dead_network_is_flagged_for_a_retry() {
         let dir = tmp("dead");
         let dead = "http://127.0.0.1:1".to_string();
-        let ep = Endpoints { itunes: dead.clone(), musicbrainz: dead.clone(), caa: dead };
+        let ep = Endpoints {
+            itunes: dead.clone(),
+            musicbrainz: dead.clone(),
+            caa: dead,
+        };
         let mut r = resolver(ep, None);
         assert!(r.resolve(&query(&dir, "Halo", "Beyoncé", 261)).is_none());
         assert!(r.used_network && r.failed);
@@ -871,19 +1009,35 @@ mod tests {
     #[test]
     fn never_overwrites_an_existing_image() {
         let dir = tmp("keep");
-        fs::write(dir.join("Halo.jpg"), b"not a real image, the user's own file").unwrap();
+        fs::write(
+            dir.join("Halo.jpg"),
+            b"not a real image, the user's own file",
+        )
+        .unwrap();
         let (img_base, _) = serve(vec![("/600x600bb.jpg", 200, jpeg(), "image/jpeg")]);
         let (base, _) = serve(vec![(
             "/search",
             200,
-            itunes_json(&[("Halo", "Beyoncé", 261_000, &format!("{img_base}/100x100bb.jpg"))]),
+            itunes_json(&[(
+                "Halo",
+                "Beyoncé",
+                261_000,
+                &format!("{img_base}/100x100bb.jpg"),
+            )]),
             "application/json",
         )]);
-        let ep = Endpoints { itunes: base, musicbrainz: "http://127.0.0.1:1".into(), caa: "http://127.0.0.1:1".into() };
+        let ep = Endpoints {
+            itunes: base,
+            musicbrainz: "http://127.0.0.1:1".into(),
+            caa: "http://127.0.0.1:1".into(),
+        };
         let mut r = resolver(ep, None);
         // the existing file isn't a valid image, so it is ignored for display but not replaced
         assert!(r.resolve(&query(&dir, "Halo", "Beyoncé", 261)).is_some());
-        assert_eq!(fs::read(dir.join("Halo.jpg")).unwrap(), b"not a real image, the user's own file");
+        assert_eq!(
+            fs::read(dir.join("Halo.jpg")).unwrap(),
+            b"not a real image, the user's own file"
+        );
     }
 
     #[test]
@@ -893,10 +1047,19 @@ mod tests {
         let (base, _) = serve(vec![(
             "/search",
             200,
-            itunes_json(&[("Halo", "Beyoncé", 261_000, &format!("{img_base}/100x100bb.jpg"))]),
+            itunes_json(&[(
+                "Halo",
+                "Beyoncé",
+                261_000,
+                &format!("{img_base}/100x100bb.jpg"),
+            )]),
             "application/json",
         )]);
-        let ep = Endpoints { itunes: base, musicbrainz: "http://127.0.0.1:1".into(), caa: "http://127.0.0.1:1".into() };
+        let ep = Endpoints {
+            itunes: base,
+            musicbrainz: "http://127.0.0.1:1".into(),
+            caa: "http://127.0.0.1:1".into(),
+        };
         let mut r = resolver(ep, Some(dir.join("cache")));
         let mut q = query(&dir, "Halo", "Beyoncé", 261);
         q.file = Some(dir.join("no-such-folder").join("Halo.mp3")); // can't write there
@@ -919,11 +1082,23 @@ mod tests {
              "releases":[{"id":"r1","release-group":{"id":"rg-0"}},{"id":"r2","release-group":{"id":"rg-1"}}]}]}"#.as_bytes().to_vec();
         let (mb, _) = serve(vec![("/recording", 200, mb_body, "application/json")]);
         let (itunes, _) = serve(vec![("/search", 200, itunes_json(&[]), "application/json")]);
-        let mut r = resolver(Endpoints { itunes, musicbrainz: mb, caa }, None);
-        let got = r.resolve(&query(&dir, "Halo", "Beyoncé", 261)).expect("cover via MusicBrainz");
+        let mut r = resolver(
+            Endpoints {
+                itunes,
+                musicbrainz: mb,
+                caa,
+            },
+            None,
+        );
+        let got = r
+            .resolve(&query(&dir, "Halo", "Beyoncé", 261))
+            .expect("cover via MusicBrainz");
         assert_eq!(got.bytes, jpeg());
         let seen = caa_seen.lock().unwrap().clone();
-        assert!(seen[0].contains("rg-0"), "first release group has no art: {seen:?}");
+        assert!(
+            seen[0].contains("rg-0"),
+            "first release group has no art: {seen:?}"
+        );
         assert!(seen.iter().any(|p| p.contains("rg-1")));
         assert!(dir.join("Halo.jpg").exists());
     }
@@ -932,38 +1107,78 @@ mod tests {
     fn remembers_misses_but_retries_after_network_trouble() {
         let dir = tmp("miss");
         let (itunes, seen) = serve(vec![("/search", 200, itunes_json(&[]), "application/json")]);
-        let (mb, _) = serve(vec![("/recording", 200, br#"{"recordings":[]}"#.to_vec(), "application/json")]);
-        let mut r = resolver(Endpoints { itunes, musicbrainz: mb, caa: "http://127.0.0.1:1".into() }, None);
+        let (mb, _) = serve(vec![(
+            "/recording",
+            200,
+            br#"{"recordings":[]}"#.to_vec(),
+            "application/json",
+        )]);
+        let mut r = resolver(
+            Endpoints {
+                itunes,
+                musicbrainz: mb,
+                caa: "http://127.0.0.1:1".into(),
+            },
+            None,
+        );
         let q = query(&dir, "Nothing", "Nobody", 100);
         assert!(r.resolve(&q).is_none());
         let n = seen.lock().unwrap().len();
         assert!(r.resolve(&q).is_none());
-        assert_eq!(seen.lock().unwrap().len(), n, "a known miss is not asked again");
+        assert_eq!(
+            seen.lock().unwrap().len(),
+            n,
+            "a known miss is not asked again"
+        );
 
         let mut down = resolver(
-            Endpoints { itunes: "http://127.0.0.1:1".into(), musicbrainz: "http://127.0.0.1:1".into(), caa: "http://127.0.0.1:1".into() },
+            Endpoints {
+                itunes: "http://127.0.0.1:1".into(),
+                musicbrainz: "http://127.0.0.1:1".into(),
+                caa: "http://127.0.0.1:1".into(),
+            },
             None,
         );
         assert!(down.resolve(&q).is_none());
-        assert!(!down.misses.contains(&q.key), "network errors are not remembered as misses");
+        assert!(
+            !down.misses.contains(&q.key),
+            "network errors are not remembered as misses"
+        );
 
         // the tray's retry item makes a remembered miss askable again
         r.forget_misses();
         assert!(r.resolve(&q).is_none());
-        assert!(seen.lock().unwrap().len() > n, "after forgetting, it asks again");
+        assert!(
+            seen.lock().unwrap().len() > n,
+            "after forgetting, it asks again"
+        );
     }
 
     #[test]
     fn a_non_image_reply_is_an_error_not_a_cover() {
         let dir = tmp("html");
-        let (img_base, _) = serve(vec![("/600x600bb.jpg", 200, b"<html>blocked, sorry, nothing to see here</html>".to_vec(), "text/html")]);
+        let (img_base, _) = serve(vec![(
+            "/600x600bb.jpg",
+            200,
+            b"<html>blocked, sorry, nothing to see here</html>".to_vec(),
+            "text/html",
+        )]);
         let (base, _) = serve(vec![(
             "/search",
             200,
-            itunes_json(&[("Halo", "Beyoncé", 261_000, &format!("{img_base}/100x100bb.jpg"))]),
+            itunes_json(&[(
+                "Halo",
+                "Beyoncé",
+                261_000,
+                &format!("{img_base}/100x100bb.jpg"),
+            )]),
             "application/json",
         )]);
-        let ep = Endpoints { itunes: base, musicbrainz: "http://127.0.0.1:1".into(), caa: "http://127.0.0.1:1".into() };
+        let ep = Endpoints {
+            itunes: base,
+            musicbrainz: "http://127.0.0.1:1".into(),
+            caa: "http://127.0.0.1:1".into(),
+        };
         let mut r = resolver(ep, None);
         assert!(r.resolve(&query(&dir, "Halo", "Beyoncé", 261)).is_none());
         assert!(!dir.join("Halo.jpg").exists());
@@ -978,7 +1193,13 @@ mod tests {
     // ---- Update 22: the right cover, not just a similar one ----
 
     fn cand(title: &str, artist: &str, album: &str, secs: f64) -> Cand {
-        Cand { title: title.into(), artist: artist.into(), album: album.into(), length_s: Some(secs), art_url: "a".into() }
+        Cand {
+            title: title.into(),
+            artist: artist.into(),
+            album: album.into(),
+            length_s: Some(secs),
+            art_url: "a".into(),
+        }
     }
 
     #[test]
@@ -987,7 +1208,11 @@ mod tests {
         assert_eq!(best(&cands, &plan_of("Halo", "Beyoncé"), 262, ""), None);
         // a bare title has no artist to compare: title and length together vouch for the hit (as before)
         assert_eq!(best(&cands, &plan_of("Halo", ""), 262, ""), Some(0));
-        assert_eq!(best(&cands, &plan_of("Halo", ""), 0, ""), None, "and without a length nothing does");
+        assert_eq!(
+            best(&cands, &plan_of("Halo", ""), 0, ""),
+            None,
+            "and without a length nothing does"
+        );
     }
 
     #[test]
@@ -998,7 +1223,10 @@ mod tests {
             cand("Halo", "Beyoncé", "I Am... Sasha Fierce", 261.0),
         ];
         assert_eq!(best(&cands, &plan_of("Halo", "Beyoncé"), 262, ""), Some(2));
-        assert_eq!(best(&cands[..2], &plan_of("Halo", "Beyoncé"), 262, ""), None);
+        assert_eq!(
+            best(&cands[..2], &plan_of("Halo", "Beyoncé"), 262, ""),
+            None
+        );
     }
 
     #[test]
@@ -1007,16 +1235,42 @@ mod tests {
             cand("Halo", "Beyoncé", "Now That's What I Call Music", 261.0),
             cand("Halo", "Beyoncé", "I Am... Sasha Fierce", 261.0),
         ];
-        assert_eq!(best(&cands, &plan_of("Halo", "Beyoncé"), 262, ""), Some(0), "no album known: first hit");
-        assert_eq!(best(&cands, &plan_of("Halo", "Beyoncé"), 262, "I Am... Sasha Fierce"), Some(1));
+        assert_eq!(
+            best(&cands, &plan_of("Halo", "Beyoncé"), 262, ""),
+            Some(0),
+            "no album known: first hit"
+        );
+        assert_eq!(
+            best(
+                &cands,
+                &plan_of("Halo", "Beyoncé"),
+                262,
+                "I Am... Sasha Fierce"
+            ),
+            Some(1)
+        );
     }
 
     #[test]
     fn another_length_is_accepted_only_for_the_exact_title_and_not_too_far_off() {
         let plan = plan_of("Halo", "Beyoncé");
-        assert_eq!(best(&[cand("Halo", "Beyoncé", "", 270.0)], &plan, 262, ""), Some(0)); // 8 s off, exact title
-        assert_eq!(best(&[cand("Halo", "Beyoncé", "", 330.0)], &plan, 262, ""), None); // 68 s off
-        assert_eq!(best(&[cand("Halo (Radio Edit)", "Beyoncé", "", 270.0)], &plan, 262, ""), None);
+        assert_eq!(
+            best(&[cand("Halo", "Beyoncé", "", 270.0)], &plan, 262, ""),
+            Some(0)
+        ); // 8 s off, exact title
+        assert_eq!(
+            best(&[cand("Halo", "Beyoncé", "", 330.0)], &plan, 262, ""),
+            None
+        ); // 68 s off
+        assert_eq!(
+            best(
+                &[cand("Halo (Radio Edit)", "Beyoncé", "", 270.0)],
+                &plan,
+                262,
+                ""
+            ),
+            None
+        );
     }
 
     #[test]
@@ -1026,22 +1280,52 @@ mod tests {
         let (base, seen) = serve(vec![(
             "/search",
             200,
-            itunes_json(&[("Song", "Band", 200_000, &format!("{img_base}/x/100x100bb.jpg"))]),
+            itunes_json(&[(
+                "Song",
+                "Band",
+                200_000,
+                &format!("{img_base}/x/100x100bb.jpg"),
+            )]),
             "application/json",
         )]);
-        let ep = Endpoints { itunes: base, musicbrainz: "http://127.0.0.1:1".into(), caa: "http://127.0.0.1:1".into() };
+        let ep = Endpoints {
+            itunes: base,
+            musicbrainz: "http://127.0.0.1:1".into(),
+            caa: "http://127.0.0.1:1".into(),
+        };
         let mut r = resolver(ep, Some(dir.join("cache")));
         let picks_file = dir.join("picks.json");
         r.set_picks(Some(picks_file.clone()));
 
         let q = query(&dir, "Rip 01", "Some Channel", 250); // the file's own length does not matter
-        let pick = picks::Pick { title: "Song".into(), artist: "Band".into(), album: String::new(), duration_s: 200 };
-        picks::set(&picks_file, &picks::key_for(q.file.as_deref(), &q.title, &q.artist), Some(&pick)).unwrap();
+        let pick = picks::Pick {
+            title: "Song".into(),
+            artist: "Band".into(),
+            album: String::new(),
+            duration_s: 200,
+        };
+        picks::set(
+            &picks_file,
+            &picks::key_for(q.file.as_deref(), &q.title, &q.artist),
+            Some(&pick),
+        )
+        .unwrap();
 
         fs::write(dir.join("Rip 01.jpg"), jpeg()).unwrap(); // the wrong picture stored for the guess
         assert!(r.resolve(&q).is_some());
-        assert!(seen.lock().unwrap()[0].contains("term=Band"), "{:?}", seen.lock().unwrap());
-        assert!(dir.join("cache").join("Band - Song.jpg").exists(), "kept under the picked name");
-        assert_eq!(fs::read(dir.join("Rip 01.jpg")).unwrap(), jpeg(), "the old file is left alone");
+        assert!(
+            seen.lock().unwrap()[0].contains("term=Band"),
+            "{:?}",
+            seen.lock().unwrap()
+        );
+        assert!(
+            dir.join("cache").join("Band - Song.jpg").exists(),
+            "kept under the picked name"
+        );
+        assert_eq!(
+            fs::read(dir.join("Rip 01.jpg")).unwrap(),
+            jpeg(),
+            "the old file is left alone"
+        );
     }
 }

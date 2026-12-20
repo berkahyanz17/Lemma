@@ -47,7 +47,12 @@ mod tests {
     use super::*;
 
     fn r(x: f64, w: f64) -> Rect {
-        Rect { x, y: 0.0, w, h: 50.0 }
+        Rect {
+            x,
+            y: 0.0,
+            w,
+            h: 50.0,
+        }
     }
 
     #[test]
@@ -55,7 +60,10 @@ mod tests {
         let rects = [r(0.0, 100.0), r(200.0, 100.0)];
         assert!(any_contains(&rects, 50.0, 10.0));
         assert!(any_contains(&rects, 250.0, 10.0));
-        assert!(!any_contains(&rects, 150.0, 10.0), "the gap is click-through");
+        assert!(
+            !any_contains(&rects, 150.0, 10.0),
+            "the gap is click-through"
+        );
         assert!(!any_contains(&rects, 50.0, 80.0));
     }
 
@@ -77,6 +85,14 @@ mod tests {
     #[test]
     fn rects_come_from_json_as_the_ui_sends_them() {
         let v: Vec<Rect> = serde_json::from_str(r#"[{"x":1,"y":2,"w":3,"h":4}]"#).unwrap();
-        assert_eq!(v, vec![Rect { x: 1.0, y: 2.0, w: 3.0, h: 4.0 }]);
+        assert_eq!(
+            v,
+            vec![Rect {
+                x: 1.0,
+                y: 2.0,
+                w: 3.0,
+                h: 4.0
+            }]
+        );
     }
 }

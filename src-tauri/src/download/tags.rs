@@ -55,7 +55,10 @@ fn boxes(data: &[u8], from: usize, to: usize) -> Result<Vec<Bx>, String> {
                 if to - at < 16 {
                     return Err("a box is cut short".into());
                 }
-                (16, u64::from_be_bytes(data[at + 8..at + 16].try_into().unwrap()))
+                (
+                    16,
+                    u64::from_be_bytes(data[at + 8..at + 16].try_into().unwrap()),
+                )
             }
             n => (8, u64::from(n)),
         };
@@ -63,7 +66,12 @@ fn boxes(data: &[u8], from: usize, to: usize) -> Result<Vec<Bx>, String> {
             return Err("a box has a wrong size".into());
         }
         let end = at + size as usize;
-        out.push(Bx { start: at, end, head, kind });
+        out.push(Bx {
+            start: at,
+            end,
+            head,
+            kind,
+        });
         at = end;
     }
     Ok(out)
@@ -147,8 +155,10 @@ fn shift_offsets(moov: &mut [u8], delta: i64) -> Result<(), String> {
                     }
                     for i in 0..n {
                         let at = p + 8 + i * 4;
-                        let old = i64::from(u32::from_be_bytes(buf[at..at + 4].try_into().unwrap()));
-                        let new = u32::try_from(old + delta).map_err(|_| "a chunk offset doesn't fit")?;
+                        let old =
+                            i64::from(u32::from_be_bytes(buf[at..at + 4].try_into().unwrap()));
+                        let new =
+                            u32::try_from(old + delta).map_err(|_| "a chunk offset doesn't fit")?;
                         buf[at..at + 4].copy_from_slice(&new.to_be_bytes());
                     }
                 }
@@ -163,7 +173,8 @@ fn shift_offsets(moov: &mut [u8], delta: i64) -> Result<(), String> {
                     for i in 0..n {
                         let at = p + 8 + i * 8;
                         let old = u64::from_be_bytes(buf[at..at + 8].try_into().unwrap());
-                        let new = u64::try_from(old as i128 + i128::from(delta)).map_err(|_| "a chunk offset doesn't fit")?;
+                        let new = u64::try_from(old as i128 + i128::from(delta))
+                            .map_err(|_| "a chunk offset doesn't fit")?;
                         buf[at..at + 8].copy_from_slice(&new.to_be_bytes());
                     }
                 }
@@ -182,11 +193,18 @@ fn check_fragments(data: &[u8], top: &[Bx]) -> Result<(), String> {
     }
     for moof in top.iter().filter(|b| &b.kind == b"moof") {
         let (p, e) = moof.payload();
-        for traf in boxes(data, p, e)?.into_iter().filter(|b| &b.kind == b"traf") {
+        for traf in boxes(data, p, e)?
+            .into_iter()
+            .filter(|b| &b.kind == b"traf")
+        {
             let (tp, te) = traf.payload();
-            for tfhd in boxes(data, tp, te)?.into_iter().filter(|b| &b.kind == b"tfhd") {
+            for tfhd in boxes(data, tp, te)?
+                .into_iter()
+                .filter(|b| &b.kind == b"tfhd")
+            {
                 let (fp, fe) = tfhd.payload();
-                if fe - fp >= 4 && u32::from_be_bytes(data[fp..fp + 4].try_into().unwrap()) & 1 != 0 {
+                if fe - fp >= 4 && u32::from_be_bytes(data[fp..fp + 4].try_into().unwrap()) & 1 != 0
+                {
                     return Err("the file's fragments use absolute offsets; not touched".into());
                 }
             }
@@ -235,7 +253,9 @@ pub fn tag_bytes(file: &[u8], tags: &Tags) -> Result<Vec<u8>, String> {
 
     // Everything after moov moves by this much; audio that comes after it needs its offsets shifted.
     let delta = new_moov.len() as i64 - (moov.end - moov.start) as i64;
-    let audio_after = top.iter().any(|b| &b.kind == b"mdat" && b.start > moov.start);
+    let audio_after = top
+        .iter()
+        .any(|b| &b.kind == b"mdat" && b.start > moov.start);
     if audio_after && delta != 0 {
         shift_offsets(&mut new_moov, delta)?;
     }
@@ -294,7 +314,12 @@ mod tests {
     }
 
     fn tags<'a>() -> Tags<'a> {
-        Tags { title: "Hey Jude", artist: "The Beatles", album: "Past Masters", cover: None }
+        Tags {
+            title: "Hey Jude",
+            artist: "The Beatles",
+            album: "Past Masters",
+            cover: None,
+        }
     }
 
     /// ftyp + moov(trak/mdia/minf/stbl/stco -> the audio) + mdat, or with mdat first. `extra` goes in moov.
@@ -331,7 +356,10 @@ mod tests {
         let (mut from, mut to) = (0, data.len());
         let mut found = None;
         for kind in path {
-            let b = boxes(data, from, to).ok()?.into_iter().find(|b| &b.kind == *kind)?;
+            let b = boxes(data, from, to)
+                .ok()?
+                .into_iter()
+                .find(|b| &b.kind == *kind)?;
             let (p, e) = b.payload();
             found = Some(&data[p..e]);
             from = p;
@@ -345,16 +373,28 @@ mod tests {
 
     fn text_of(data: &[u8], kind: &[u8; 4]) -> Option<String> {
         let ilst = find(data, &[b"moov", b"udta", b"meta", b"ilst"])?;
-        let item = boxes(ilst, 0, ilst.len()).ok()?.into_iter().find(|b| &b.kind == kind)?;
+        let item = boxes(ilst, 0, ilst.len())
+            .ok()?
+            .into_iter()
+            .find(|b| &b.kind == kind)?;
         let (p, e) = item.payload();
-        let d = boxes(ilst, p, e).ok()?.into_iter().find(|b| &b.kind == b"data")?;
+        let d = boxes(ilst, p, e)
+            .ok()?
+            .into_iter()
+            .find(|b| &b.kind == b"data")?;
         let (dp, de) = d.payload();
         Some(String::from_utf8_lossy(&ilst[dp + 8..de]).into_owned())
     }
 
     fn stco(data: &[u8]) -> Vec<u32> {
-        let p = find(data, &[b"moov", b"trak", b"mdia", b"minf", b"stbl", b"stco"]).unwrap();
-        (0..2).map(|i| u32::from_be_bytes(p[8 + i * 4..12 + i * 4].try_into().unwrap())).collect()
+        let p = find(
+            data,
+            &[b"moov", b"trak", b"mdia", b"minf", b"stbl", b"stco"],
+        )
+        .unwrap();
+        (0..2)
+            .map(|i| u32::from_be_bytes(p[8 + i * 4..12 + i * 4].try_into().unwrap()))
+            .collect()
     }
 
     #[test]
@@ -362,9 +402,18 @@ mod tests {
         let f = mp4(true, &[]);
         let out = tag_bytes(&f, &tags()).unwrap();
         assert!(out.len() > f.len());
-        assert_eq!(text_of(&out, &[0xA9, b'n', b'a', b'm']).as_deref(), Some("Hey Jude"));
-        assert_eq!(text_of(&out, &[0xA9, b'A', b'R', b'T']).as_deref(), Some("The Beatles"));
-        assert_eq!(text_of(&out, &[0xA9, b'a', b'l', b'b']).as_deref(), Some("Past Masters"));
+        assert_eq!(
+            text_of(&out, &[0xA9, b'n', b'a', b'm']).as_deref(),
+            Some("Hey Jude")
+        );
+        assert_eq!(
+            text_of(&out, &[0xA9, b'A', b'R', b'T']).as_deref(),
+            Some("The Beatles")
+        );
+        assert_eq!(
+            text_of(&out, &[0xA9, b'a', b'l', b'b']).as_deref(),
+            Some("Past Masters")
+        );
         assert_eq!(text_of(&out, b"aART").as_deref(), Some("The Beatles"));
         // each chunk offset still points at the audio
         let offs = stco(&out);
@@ -381,7 +430,10 @@ mod tests {
         let out = tag_bytes(&f, &tags()).unwrap();
         assert_eq!(stco(&out), before);
         assert_eq!(&out[before[0] as usize..before[0] as usize + 5], b"AUDIO");
-        assert_eq!(text_of(&out, &[0xA9, b'n', b'a', b'm']).as_deref(), Some("Hey Jude"));
+        assert_eq!(
+            text_of(&out, &[0xA9, b'n', b'a', b'm']).as_deref(),
+            Some("Hey Jude")
+        );
     }
 
     #[test]
@@ -389,11 +441,33 @@ mod tests {
         let other = make_box(b"udta", &make_box(b"xyz1", b"keep me"));
         let f = mp4(true, &other);
         let once = tag_bytes(&f, &tags()).unwrap();
-        assert_eq!(find(&once, &[b"moov", b"udta", b"xyz1"]), Some(&b"keep me"[..]));
-        let twice = tag_bytes(&once, &Tags { title: "Other", artist: "X", album: "", cover: None }).unwrap();
-        assert_eq!(text_of(&twice, &[0xA9, b'n', b'a', b'm']).as_deref(), Some("Other"));
-        assert_eq!(text_of(&twice, &[0xA9, b'a', b'l', b'b']), None, "an empty album writes nothing");
-        assert_eq!(find(&twice, &[b"moov", b"udta", b"xyz1"]), Some(&b"keep me"[..]));
+        assert_eq!(
+            find(&once, &[b"moov", b"udta", b"xyz1"]),
+            Some(&b"keep me"[..])
+        );
+        let twice = tag_bytes(
+            &once,
+            &Tags {
+                title: "Other",
+                artist: "X",
+                album: "",
+                cover: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            text_of(&twice, &[0xA9, b'n', b'a', b'm']).as_deref(),
+            Some("Other")
+        );
+        assert_eq!(
+            text_of(&twice, &[0xA9, b'a', b'l', b'b']),
+            None,
+            "an empty album writes nothing"
+        );
+        assert_eq!(
+            find(&twice, &[b"moov", b"udta", b"xyz1"]),
+            Some(&b"keep me"[..])
+        );
         let offs = stco(&twice);
         assert_eq!(&twice[offs[0] as usize..offs[0] as usize + 5], b"AUDIO");
         // tagging the same text twice gives the same file
@@ -404,15 +478,29 @@ mod tests {
     fn a_cover_is_embedded_as_jpeg_or_png_and_anything_else_is_refused() {
         let f = mp4(true, &[]);
         let j = jpeg();
-        let out = tag_bytes(&f, &Tags { cover: Some(&j), ..tags() }).unwrap();
+        let out = tag_bytes(
+            &f,
+            &Tags {
+                cover: Some(&j),
+                ..tags()
+            },
+        )
+        .unwrap();
         let ilst = find(&out, &[b"moov", b"udta", b"meta", b"ilst"]).unwrap();
-        let covr = boxes(ilst, 0, ilst.len()).unwrap().into_iter().find(|b| &b.kind == b"covr").unwrap();
+        let covr = boxes(ilst, 0, ilst.len())
+            .unwrap()
+            .into_iter()
+            .find(|b| &b.kind == b"covr")
+            .unwrap();
         let (p, e) = covr.payload();
         let data = boxes(ilst, p, e).unwrap()[0];
         let (dp, de) = data.payload();
         assert_eq!(ilst[dp + 3], 13, "JPEG flag");
         assert_eq!(&ilst[dp + 8..de], &j[..]);
-        let bad = Tags { cover: Some(b"<html>not an image at all</html>"), ..tags() };
+        let bad = Tags {
+            cover: Some(b"<html>not an image at all</html>"),
+            ..tags()
+        };
         assert!(tag_bytes(&f, &bad).is_err());
     }
 
@@ -424,7 +512,9 @@ mod tests {
         assert!(tag_bytes(&cut, &tags()).is_err(), "a cut-short box");
         let mut with_index = mp4(true, &[]);
         with_index.extend(make_box(b"mfra", b"xxxx"));
-        assert!(tag_bytes(&with_index, &tags()).unwrap_err().contains("mfra"));
+        assert!(tag_bytes(&with_index, &tags())
+            .unwrap_err()
+            .contains("mfra"));
         // a fragment whose tfhd has an absolute base offset
         let tfhd = make_box(b"tfhd", &[0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
         let mut frag = mp4(true, &[]);
@@ -435,7 +525,16 @@ mod tests {
         let mut frag = mp4(true, &[]);
         frag.extend(make_box(b"moof", &make_box(b"traf", &tfhd)));
         assert!(tag_bytes(&frag, &tags()).is_ok());
-        assert!(tag_bytes(&mp4(true, &[]), &Tags { title: " ", artist: "", album: "", cover: None }).is_err());
+        assert!(tag_bytes(
+            &mp4(true, &[]),
+            &Tags {
+                title: " ",
+                artist: "",
+                album: "",
+                cover: None
+            }
+        )
+        .is_err());
     }
 
     #[test]
@@ -449,8 +548,15 @@ mod tests {
         write_file(&path, &tags()).unwrap();
         let now = fs::read(&path).unwrap();
         assert_ne!(now, original);
-        assert_eq!(text_of(&now, &[0xA9, b'n', b'a', b'm']).as_deref(), Some("Hey Jude"));
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "no .tagging file is left");
+        assert_eq!(
+            text_of(&now, &[0xA9, b'n', b'a', b'm']).as_deref(),
+            Some("Hey Jude")
+        );
+        assert_eq!(
+            fs::read_dir(&dir).unwrap().count(),
+            1,
+            "no .tagging file is left"
+        );
 
         // a file that isn't an m4a is left exactly as it was
         let mp3 = dir.join("x.mp3");
@@ -467,7 +573,13 @@ mod tests {
         let url = format!("data:image/jpeg;base64,{}", STANDARD.encode(jpeg()));
         assert_eq!(cover_from_data_url(&url), Some(jpeg()));
         assert_eq!(cover_from_data_url("data:image/svg+xml;utf8,<svg/>"), None);
-        assert_eq!(cover_from_data_url(&format!("data:text/plain;base64,{}", STANDARD.encode("hello hello hello hello"))), None);
+        assert_eq!(
+            cover_from_data_url(&format!(
+                "data:text/plain;base64,{}",
+                STANDARD.encode("hello hello hello hello")
+            )),
+            None
+        );
         assert_eq!(cover_from_data_url("https://example.com/a.jpg"), None);
         assert_eq!(cover_from_data_url("data:image/png;base64,!!!"), None);
     }

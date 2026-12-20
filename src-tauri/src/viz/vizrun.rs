@@ -20,15 +20,17 @@ pub fn start(app: &AppHandle) {
     #[cfg(windows)]
     {
         let app = app.clone();
-        let _ = std::thread::Builder::new().name("viz".into()).spawn(move || {
-            crate::viz::wasapi::capture(
-                || WANTED.load(Ordering::Relaxed) && app.state::<Settings>().get().visualizer,
-                |bands| {
-                    let _ = app.emit("viz://bands", bands);
-                },
-                |msg| crate::shell::crash::append(msg),
-            );
-        });
+        let _ = std::thread::Builder::new()
+            .name("viz".into())
+            .spawn(move || {
+                crate::viz::wasapi::capture(
+                    || WANTED.load(Ordering::Relaxed) && app.state::<Settings>().get().visualizer,
+                    |bands| {
+                        let _ = app.emit("viz://bands", bands);
+                    },
+                    |msg| crate::shell::crash::append(msg),
+                );
+            });
     }
     #[cfg(not(windows))]
     let _ = app;

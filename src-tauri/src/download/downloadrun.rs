@@ -9,12 +9,12 @@ use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
 
-use crate::library::batchrun::tooltip;
-use crate::library;
-use crate::lyrics::lrc::append_log;
-use crate::shell::settings::Settings;
 use crate::download::tags;
 use crate::download::ytdlp::{self, Outcome, Runtime, Song};
+use crate::library;
+use crate::library::batchrun::tooltip;
+use crate::lyrics::lrc::append_log;
+use crate::shell::settings::Settings;
 
 static STOP: AtomicBool = AtomicBool::new(false);
 
@@ -27,7 +27,13 @@ pub fn cancel() {
 }
 
 fn probe(name: &str) -> Option<String> {
-    let x = ytdlp::exec(Path::new(name), &["--version".to_string()], Duration::from_secs(5), &AtomicBool::new(false)).ok()?;
+    let x = ytdlp::exec(
+        Path::new(name),
+        &["--version".to_string()],
+        Duration::from_secs(5),
+        &AtomicBool::new(false),
+    )
+    .ok()?;
     (x.code == Some(0)).then_some(x.tail)
 }
 
@@ -77,7 +83,10 @@ pub fn start(app: &AppHandle) -> mpsc::Sender<Song> {
                     append_log(p, &msg);
                 }
             };
-            note(format!("--- Lemma {} download worker started ---", env!("CARGO_PKG_VERSION")));
+            note(format!(
+                "--- Lemma {} download worker started ---",
+                env!("CARGO_PKG_VERSION")
+            ));
             while let Ok(song) = rx.recv() {
                 let cfg = app.state::<Settings>().get();
                 if !cfg.downloads {
@@ -106,7 +115,9 @@ pub fn save_song(app: &AppHandle, song: &Song, note: &dyn Fn(String)) {
         tooltip(app, &format!("Lemma: {label} is already saved"));
         return;
     }
-    let Some((exe, runtime)) = ensure_tool(app, note) else { return };
+    let Some((exe, runtime)) = ensure_tool(app, note) else {
+        return;
+    };
     tooltip(app, &format!("Lemma: saving {label}..."));
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         ytdlp::fetch(&exe, song, &out, runtime, SONG_TIMEOUT, &STOP)

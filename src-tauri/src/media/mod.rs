@@ -1,12 +1,12 @@
 //! Media thread: polls the platform reader, emits state to the UI only when
 //! something meaningful changed, and executes playback commands from the UI.
 
-pub mod model;
-pub mod vlc;
 #[cfg(not(windows))]
 pub mod demo;
 #[cfg(windows)]
 pub mod gsmtc;
+pub mod model;
+pub mod vlc;
 
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{mpsc, Mutex};
@@ -14,15 +14,17 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::library::batch;
-use crate::download::Trigger;
 use crate::download::kind;
 use crate::download::ytdlp::Song;
-use crate::lyrics::lrc::Query;
+use crate::download::Trigger;
+use crate::library::batch;
 use crate::library::schedule::Msg;
-use crate::media::model::{choose_source, Cmd, MediaState, Other, Source, FOCUS_KEY, MAX_OTHERS, RETRY_EPOCH, VLC_RELOAD};
-use crate::shell::settings::Settings;
+use crate::lyrics::lrc::Query;
+use crate::media::model::{
+    choose_source, Cmd, MediaState, Other, Source, FOCUS_KEY, MAX_OTHERS, RETRY_EPOCH, VLC_RELOAD,
+};
 use crate::media::vlc::{Config as VlcConfig, Vlc};
+use crate::shell::settings::Settings;
 
 #[cfg(not(windows))]
 use crate::media::demo::Reader;
@@ -43,7 +45,18 @@ pub struct MediaHandle {
 impl MediaHandle {
     /// The source and volume (percent) of the last published state, for hotkey feedback.
     pub fn app_and_volume(&self) -> (String, u8) {
-        self.state.lock().map(|s| (s.app.clone(), s.volume)).unwrap_or_default()
+        self.state
+            .lock()
+            .map(|s| (s.app.clone(), s.volume))
+            .unwrap_or_default()
+    }
+
+    /// Is something playing right now?
+    pub fn playing(&self) -> bool {
+        self.state
+            .lock()
+            .map(|s| s.active && s.playing)
+            .unwrap_or(false)
     }
 
     /// The track on screen as a song to save (`None` when nothing is playing).
@@ -54,21 +67,32 @@ impl MediaHandle {
             artist: s.artist.clone(),
             duration_s: s.duration_ms / 1000,
             album: s.album.clone(),
-            cover: s.art.as_deref().and_then(crate::download::tags::cover_from_data_url),
+            cover: s
+                .art
+                .as_deref()
+                .and_then(crate::download::tags::cover_from_data_url),
         })
     }
 
     /// Title, artist and local file of the track on screen, or `None` when nothing is playing.
     pub fn track(&self) -> Option<(String, String, Option<std::path::PathBuf>)> {
         let s = self.state.lock().ok()?;
-        s.active.then(|| (s.title.clone(), s.artist.clone(), s.file.clone()))
+        s.active
+            .then(|| (s.title.clone(), s.artist.clone(), s.file.clone()))
     }
 
     /// The track on screen as (track key, player, length s, position s), taken at one instant.
     pub fn snapshot(&self) -> (String, String, u64, u64) {
         self.state
             .lock()
-            .map(|s| (s.track_key.clone(), s.app.clone(), s.duration_ms / 1000, s.position_ms / 1000))
+            .map(|s| {
+                (
+                    s.track_key.clone(),
+                    s.app.clone(),
+                    s.duration_ms / 1000,
+                    s.position_ms / 1000,
+                )
+            })
             .unwrap_or_default()
     }
 
@@ -142,7 +166,9 @@ impl Sources {
         // whichever of VLC / the system session is not on show.
         let mut others = system.others.clone();
         match (pick, &vlc) {
-            (Source::Vlc, _) if system.active && system.playing => others.insert(0, Other::from_state(&system, "system")),
+            (Source::Vlc, _) if system.active && system.playing => {
+                others.insert(0, Other::from_state(&system, "system"))
+            }
             (Source::System, Some(v)) if v.playing => others.push(Other::from_state(v, "vlc")),
             _ => {}
         }
@@ -202,7 +228,12 @@ const COVER_PATIENCE_POLLS: u32 = 3;
 
 /// Ask the cover worker about a track whose player gives no art, once per track. A browser's own
 /// thumbnail is often just the browser's logo, so web players are always searched (the UI prefers the result).
-fn request_cover(tx: &mpsc::Sender<Msg>, s: &MediaState, last_id: &mut String, patience: &mut (String, u32)) {
+fn request_cover(
+    tx: &mpsc::Sender<Msg>,
+    s: &MediaState,
+    last_id: &mut String,
+    patience: &mut (String, u32),
+) {
     let web = crate::download::kind::is_web(&s.app);
     if !s.active || s.title.is_empty() || (s.art.is_some() && !web) {
         *patience = (String::new(), 0);
@@ -221,7 +252,11 @@ fn request_cover(tx: &mpsc::Sender<Msg>, s: &MediaState, last_id: &mut String, p
         return;
     }
     *last_id = id;
-    let (title, artist) = if web { crate::cover::clean::clean(&s.title, &s.artist) } else { (s.title.clone(), s.artist.clone()) };
+    let (title, artist) = if web {
+        crate::cover::clean::clean(&s.title, &s.artist)
+    } else {
+        (s.title.clone(), s.artist.clone())
+    };
     let _ = tx.send(Msg::Show(Query {
         key: s.track_key.clone(),
         title,
@@ -245,7 +280,11 @@ fn warm_next(
     senders: (&mpsc::Sender<Msg>, &mpsc::Sender<Msg>),
     last_key: &mut String,
 ) {
-    if current != Source::Vlc || !s.active || s.track_key.is_empty() || !(wanted.lyrics || wanted.covers) {
+    if current != Source::Vlc
+        || !s.active
+        || s.track_key.is_empty()
+        || !(wanted.lyrics || wanted.covers)
+    {
         return;
     }
     // The file path turns up a moment after the title; try again on a later poll.
@@ -284,7 +323,10 @@ fn fill_up_next(vlc: &Vlc, state: &mut MediaState, cache: &mut UpNext) {
     let Some(file) = &state.file else { return };
     if cache.key != state.track_key {
         cache.key = state.track_key.clone();
-        cache.names = vlc.playlist().map(|items| vlc::next_names(&items, file, UP_NEXT_COUNT)).unwrap_or_default();
+        cache.names = vlc
+            .playlist()
+            .map(|items| vlc::next_names(&items, file, UP_NEXT_COUNT))
+            .unwrap_or_default();
     }
     state.up_next = cache.names.clone();
 }
@@ -365,14 +407,18 @@ fn run(
         last_poll = Instant::now();
         if wanted.downloads {
             let secs = next.duration_ms / 1000;
-            let eligible = next.active && kind::downloadable(&next.app, &next.title, &next.artist, &next.album, secs);
+            let eligible = next.active
+                && kind::downloadable(&next.app, &next.title, &next.artist, &next.album, secs);
             if trigger.tick(&next.track_key, eligible, next.playing, dt) {
                 let _ = download_tx.send(Song {
                     title: next.title.clone(),
                     artist: next.artist.clone(),
                     duration_s: secs,
                     album: next.album.clone(),
-                    cover: next.art.as_deref().and_then(crate::download::tags::cover_from_data_url),
+                    cover: next
+                        .art
+                        .as_deref()
+                        .and_then(crate::download::tags::cover_from_data_url),
                 });
             }
         } else {
@@ -417,11 +463,7 @@ fn changed(prev: &MediaState, next: &MediaState, prev_emitted_at: Instant) -> bo
 
 #[tauri::command]
 pub fn get_state(handle: State<'_, MediaHandle>) -> MediaState {
-    handle
-        .state
-        .lock()
-        .map(|s| s.clone())
-        .unwrap_or_default()
+    handle.state.lock().map(|s| s.clone()).unwrap_or_default()
 }
 
 #[tauri::command]

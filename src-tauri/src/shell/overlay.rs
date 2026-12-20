@@ -7,10 +7,12 @@ use std::time::{Duration, Instant};
 
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewWindow, Wry};
+use tauri::{
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewWindow, Wry,
+};
 
-use crate::library::batchrun::Job;
 use crate::hotkeys::Action;
+use crate::library::batchrun::Job;
 use crate::media::model::{Cmd, RETRY_EPOCH};
 use crate::shell::hit::{self, Rect};
 use crate::shell::settings::{self, Config, Settings, Theme};
@@ -90,7 +92,10 @@ pub fn set_focusable(window: WebviewWindow, state: State<'_, OverlayState>, on: 
 /// The × button in the expanded view.
 #[tauri::command]
 pub fn quit_app(app: AppHandle) {
-    app.exit(0);
+    {
+        crate::sleep::sleeprun::restore_now(&app);
+        app.exit(0)
+    };
 }
 
 #[tauri::command]
@@ -109,9 +114,10 @@ pub fn arrange_single(app: AppHandle) {
 
 pub fn setup(app: &tauri::App) -> tauri::Result<()> {
     app.manage(OverlayState::default());
-    app.state::<OverlayState>()
-        .click_through
-        .store(app.state::<Settings>().get().click_through, Ordering::Relaxed);
+    app.state::<OverlayState>().click_through.store(
+        app.state::<Settings>().get().click_through,
+        Ordering::Relaxed,
+    );
 
     let window = app
         .get_webview_window("main")
@@ -191,12 +197,20 @@ fn place(app: &AppHandle, window: &WebviewWindow) {
 /// `scale_factor`, ...) each make a round trip to the UI thread, which is far too
 /// expensive to do dozens of times a second.
 #[cfg(windows)]
-fn cursor_local(_app: &AppHandle, _window: &WebviewWindow, hwnd: Option<isize>) -> Option<(f64, f64)> {
+fn cursor_local(
+    _app: &AppHandle,
+    _window: &WebviewWindow,
+    hwnd: Option<isize>,
+) -> Option<(f64, f64)> {
     crate::shell::win32::cursor_in_window(hwnd?)
 }
 
 #[cfg(not(windows))]
-fn cursor_local(app: &AppHandle, window: &WebviewWindow, _hwnd: Option<isize>) -> Option<(f64, f64)> {
+fn cursor_local(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    _hwnd: Option<isize>,
+) -> Option<(f64, f64)> {
     let cursor = app.cursor_position().ok()?;
     let origin = window.outer_position().ok()?;
     let scale = window.scale_factor().ok()?;
@@ -246,7 +260,11 @@ fn spawn_watcher(app: AppHandle, window: WebviewWindow) {
                 let want_visible = !fullscreen && !state.user_hidden.load(Ordering::Relaxed);
                 if want_visible != visible {
                     visible = want_visible;
-                    let _ = if visible { window.show() } else { window.hide() };
+                    let _ = if visible {
+                        window.show()
+                    } else {
+                        window.hide()
+                    };
                 }
 
                 if visible {
@@ -318,7 +336,11 @@ fn monitors(app: &AppHandle) -> (Vec<String>, Option<String>) {
         .available_monitors()
         .map(|all| all.iter().filter_map(|m| m.name().cloned()).collect())
         .unwrap_or_default();
-    let primary = window.primary_monitor().ok().flatten().and_then(|m| m.name().cloned());
+    let primary = window
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .and_then(|m| m.name().cloned());
     (names, primary)
 }
 
@@ -326,8 +348,14 @@ fn monitors(app: &AppHandle) -> (Vec<String>, Option<String>) {
 fn monitor_text(app: &AppHandle, config: &Config) -> String {
     let (names, primary) = monitors(app);
     let current = config.monitor.clone().or(primary);
-    let at = current.and_then(|c| names.iter().position(|n| *n == c)).unwrap_or(0);
-    format!("Monitor: {} of {} (click to switch)", at + 1, names.len().max(1))
+    let at = current
+        .and_then(|c| names.iter().position(|n| *n == c))
+        .unwrap_or(0);
+    format!(
+        "Monitor: {} of {} (click to switch)",
+        at + 1,
+        names.len().max(1)
+    )
 }
 
 /// Tray check marks that a hotkey can change.
@@ -389,7 +417,9 @@ fn labelled(base: &str, action: Action) -> String {
 
 /// Change the base text of a row (a count or a name changed) and keep its hotkey label.
 fn retext(app: &AppHandle, action: Action, base: String) {
-    let Some(items) = app.try_state::<KeyedItems>() else { return };
+    let Some(items) = app.try_state::<KeyedItems>() else {
+        return;
+    };
     if let Some(k) = items.0.iter().find(|k| k.action == action) {
         if let Ok(mut b) = k.base.lock() {
             *b = base;
@@ -409,13 +439,20 @@ pub fn relabel(app: &AppHandle) {
 
 /// Make sure the island is on screen (the tray's Identify song works while it is hidden).
 pub fn wake(app: &AppHandle) {
-    app.state::<OverlayState>().user_hidden.store(false, Ordering::Relaxed);
+    app.state::<OverlayState>()
+        .user_hidden
+        .store(false, Ordering::Relaxed);
 }
 
 /// Show a short message on the island (the UI shows it for a few seconds), even if it was hidden.
 pub fn flash(app: &AppHandle, title: &str, detail: &str) {
-    app.state::<OverlayState>().user_hidden.store(false, Ordering::Relaxed);
-    let _ = app.emit("lemma://message", serde_json::json!({ "title": title, "detail": detail }));
+    app.state::<OverlayState>()
+        .user_hidden
+        .store(false, Ordering::Relaxed);
+    let _ = app.emit(
+        "lemma://message",
+        serde_json::json!({ "title": title, "detail": detail }),
+    );
 }
 
 /// The Look island: change one appearance setting (the same as its tray row, which is kept in step).
@@ -475,14 +512,16 @@ pub fn tools_run(app: AppHandle, id: String) {
                 return;
             };
             flash(&app, "Saving...", &song.title);
-            let _ = std::thread::Builder::new().name("tools-save".into()).spawn(move || {
-                let note = |msg: String| {
-                    if let Some(dir) = crate::shell::paths::app_dir() {
-                        crate::lyrics::lrc::append_log(&dir.join("downloads.log"), &msg);
-                    }
-                };
-                crate::download::downloadrun::save_song(&app, &song, &note);
-            });
+            let _ = std::thread::Builder::new()
+                .name("tools-save".into())
+                .spawn(move || {
+                    let note = |msg: String| {
+                        if let Some(dir) = crate::shell::paths::app_dir() {
+                            crate::lyrics::lrc::append_log(&dir.join("downloads.log"), &msg);
+                        }
+                    };
+                    crate::download::downloadrun::save_song(&app, &song, &note);
+                });
         }
         _ => {}
     }
@@ -527,7 +566,11 @@ pub fn run_action(app: &AppHandle, action: Action) {
             let current = app.state::<Settings>().get().monitor.or(primary.clone());
             if let Some(next) = settings::next_monitor(&names, current.as_deref()) {
                 // The primary monitor is stored as "no choice", so it stays primary if that changes.
-                let stored = if Some(&next) == primary.as_ref() { None } else { Some(next) };
+                let stored = if Some(&next) == primary.as_ref() {
+                    None
+                } else {
+                    Some(next)
+                };
                 let c = apply(app, |c| c.monitor = stored);
                 retext(app, Action::Monitor, monitor_text(app, &c));
             }
@@ -538,7 +581,9 @@ pub fn run_action(app: &AppHandle, action: Action) {
         }
         // The arrangement lives in the UI (remembered there); it moves a single island itself via `arrange_single`.
         Action::Arrange => {
-            app.state::<OverlayState>().user_hidden.store(false, Ordering::Relaxed);
+            app.state::<OverlayState>()
+                .user_hidden
+                .store(false, Ordering::Relaxed);
             let _ = app.emit("lemma://hotkey", "arrange");
         }
         // Both island toggles in one key: both, identify only, queue only, neither.
@@ -558,7 +603,9 @@ pub fn run_action(app: &AppHandle, action: Action) {
             if want && crate::library::downloaded_dir(root.as_deref()).is_none() {
                 // Saving songs needs a library folder: ask for one instead.
                 let _ = tray.downloads.set_checked(false);
-                app.state::<OverlayState>().user_hidden.store(false, Ordering::Relaxed);
+                app.state::<OverlayState>()
+                    .user_hidden
+                    .store(false, Ordering::Relaxed);
                 let _ = app.emit("lemma://setup", "library");
             } else {
                 let c = apply(app, |c| c.downloads = want);
@@ -592,6 +639,7 @@ pub fn run_action(app: &AppHandle, action: Action) {
         }
         // VLC only; the other players ignore these two.
         Action::Shuffle => app.state::<crate::media::MediaHandle>().send(Cmd::Shuffle),
+        Action::Sleep => crate::sleep::sleeprun::cycle(app),
         Action::Stop => app.state::<crate::media::MediaHandle>().send(Cmd::Stop),
         Action::Repeat => app.state::<crate::media::MediaHandle>().send(Cmd::Repeat),
         Action::Theme => {
@@ -611,7 +659,10 @@ pub fn run_action(app: &AppHandle, action: Action) {
                 })
                 .unwrap_or(true);
             if confirmed {
-                app.exit(0);
+                {
+                    crate::sleep::sleeprun::restore_now(app);
+                    app.exit(0)
+                };
             } else {
                 state.user_hidden.store(false, Ordering::Relaxed);
                 let _ = app.emit("lemma://hotkey", "quit-armed");
@@ -629,14 +680,19 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 
     let mut keyed: Vec<Keyed> = Vec::new();
     // A plain row; with an action it also shows that action's hotkey.
-    let mut plain = |id: &str, text: String, action: Option<Action>| -> tauri::Result<MenuItem<Wry>> {
-        let shown = action.map_or(text.clone(), |a| labelled(&text, a));
-        let item = MenuItem::with_id(app, id, shown, true, None::<&str>)?;
-        if let Some(action) = action {
-            keyed.push(Keyed { action, base: Mutex::new(text), row: Row::Plain(item.clone()) });
-        }
-        Ok(item)
-    };
+    let mut plain =
+        |id: &str, text: String, action: Option<Action>| -> tauri::Result<MenuItem<Wry>> {
+            let shown = action.map_or(text.clone(), |a| labelled(&text, a));
+            let item = MenuItem::with_id(app, id, shown, true, None::<&str>)?;
+            if let Some(action) = action {
+                keyed.push(Keyed {
+                    action,
+                    base: Mutex::new(text),
+                    row: Row::Plain(item.clone()),
+                });
+            }
+            Ok(item)
+        };
 
     let toggle = plain("toggle", "Show / hide Lemma".into(), Some(Action::ShowHide))?;
     // Top level, so it works while the island is hidden.
@@ -644,14 +700,26 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     // Appearance
     // Control
     let volume_up = plain("volume-up", "Volume up".into(), Some(Action::VolumeUp))?;
-    let volume_down = plain("volume-down", "Volume down".into(), Some(Action::VolumeDown))?;
+    let volume_down = plain(
+        "volume-down",
+        "Volume down".into(),
+        Some(Action::VolumeDown),
+    )?;
     let stop = plain("stop", "Stop (VLC)".into(), Some(Action::Stop))?;
     let shuffle = plain("shuffle", "Shuffle (VLC)".into(), Some(Action::Shuffle))?;
-    let repeat = plain("repeat", "Repeat: off / all / one (VLC)".into(), Some(Action::Repeat))?;
+    let repeat = plain(
+        "repeat",
+        "Repeat: off / all / one (VLC)".into(),
+        Some(Action::Repeat),
+    )?;
     // Lyrics timing
     // Lyrics and covers
     let fix_song = plain("fix-song", "Fix this song...".into(), None)?;
-    let name_file = plain("name-file", "Name this file from its sound (VLC)".into(), None)?;
+    let name_file = plain(
+        "name-file",
+        "Name this file from its sound (VLC)".into(),
+        None,
+    )?;
     let fetch_lyrics = plain("batch-lyrics", Job::Lyrics.idle_text().into(), None)?;
     let fetch_covers = plain("batch-covers", Job::Covers.idle_text().into(), None)?;
     // Music library
@@ -664,21 +732,59 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     // Theme
     drop(plain);
 
-    let mut check = |id: &str, text: &str, enabled: bool, on: bool, action: Option<Action>| -> tauri::Result<CheckMenuItem<Wry>> {
+    let mut check = |id: &str,
+                     text: &str,
+                     enabled: bool,
+                     on: bool,
+                     action: Option<Action>|
+     -> tauri::Result<CheckMenuItem<Wry>> {
         let shown = action.map_or(text.to_string(), |a| labelled(text, a));
         let item = CheckMenuItem::with_id(app, id, shown, enabled, on, None::<&str>)?;
         if let Some(action) = action {
-            keyed.push(Keyed { action, base: Mutex::new(text.to_string()), row: Row::Check(item.clone()) });
+            keyed.push(Keyed {
+                action,
+                base: Mutex::new(text.to_string()),
+                row: Row::Check(item.clone()),
+            });
         }
         Ok(item)
     };
-    let clock = check("clock", "Clock in the small island", true, config.clock, None)?;
-    let queue = check("queue-island", "Look island", true, config.queue_island, Some(Action::Islands))?;
-    let identify_island = check("identify-island", "Tools island", true, config.identify_island, Some(Action::Islands))?;
+    let clock = check(
+        "clock",
+        "Clock in the small island",
+        true,
+        config.clock,
+        None,
+    )?;
+    let queue = check(
+        "queue-island",
+        "Look island",
+        true,
+        config.queue_island,
+        Some(Action::Islands),
+    )?;
+    let identify_island = check(
+        "identify-island",
+        "Tools island",
+        true,
+        config.identify_island,
+        Some(Action::Islands),
+    )?;
     let up_next = check("up-next", "Show Up next (VLC)", true, config.up_next, None)?;
     let theme_items = Theme::ALL
         .iter()
-        .map(|t| Ok((*t, check(&format!("theme-{}", t.key()), t.label(), true, config.theme == *t, None)?)))
+        .map(|t| {
+            Ok((
+                *t,
+                check(
+                    &format!("theme-{}", t.key()),
+                    t.label(),
+                    true,
+                    config.theme == *t,
+                    None,
+                )?,
+            ))
+        })
         .collect::<tauri::Result<Vec<_>>>()?;
     let click_through = check(
         "click-through",
@@ -687,7 +793,13 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         config.click_through,
         Some(Action::ClickThrough),
     )?;
-    let viz = check("viz", "Live equalizer", cfg!(windows), config.visualizer, None)?;
+    let viz = check(
+        "viz",
+        "Live equalizer",
+        cfg!(windows),
+        config.visualizer,
+        None,
+    )?;
     let lyrics = check("lyrics", "Fetch lyrics", true, config.lyrics, None)?;
     let covers = check("covers", "Fetch cover art", true, config.covers, None)?;
     let downloads = check(
@@ -706,20 +818,55 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     )?;
     drop(check);
 
-    let update = MenuItem::with_id(app, "update", crate::update::updaterun::CHECK_TEXT, true, None::<&str>)?;
+    let update = MenuItem::with_id(
+        app,
+        "update",
+        crate::update::updaterun::CHECK_TEXT,
+        true,
+        None::<&str>,
+    )?;
     crate::update::updaterun::start(&handle, update.clone());
 
     // One level of groups, no nesting. Order: Appearance, Control, Lyrics and covers, Music library,
     // System. Rows that have both an island button and a hotkey are not here (Update 33).
-    let appearance = Submenu::with_items(app, "Appearance", true, &[&queue, &identify_island, &clock, &up_next, &click_through, &viz])?;
-    let control = Submenu::with_items(app, "Control", true, &[&volume_up, &volume_down, &stop, &shuffle, &repeat])?;
+    let appearance = Submenu::with_items(
+        app,
+        "Appearance",
+        true,
+        &[
+            &queue,
+            &identify_island,
+            &clock,
+            &up_next,
+            &click_through,
+            &viz,
+        ],
+    )?;
+    let control = Submenu::with_items(
+        app,
+        "Control",
+        true,
+        &[&volume_up, &volume_down, &stop, &shuffle, &repeat],
+    )?;
     let lyrics_covers = Submenu::with_items(
         app,
         "Lyrics and covers",
         true,
-        &[&lyrics, &covers, &fix_song, &name_file, &fetch_lyrics, &fetch_covers],
+        &[
+            &lyrics,
+            &covers,
+            &fix_song,
+            &name_file,
+            &fetch_lyrics,
+            &fetch_covers,
+        ],
     )?;
-    let music = Submenu::with_items(app, "Music library", true, &[&library_folder, &vlc_setup, &identify_setup])?;
+    let music = Submenu::with_items(
+        app,
+        "Music library",
+        true,
+        &[&library_folder, &vlc_setup, &identify_setup],
+    )?;
     let system = Submenu::with_items(app, "System", true, &[&autostart, &update, &logs])?;
     let menu = Menu::with_items(
         app,
@@ -738,7 +885,16 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     )?;
 
     app.manage(KeyedItems(keyed));
-    app.manage(TrayHandles { click_through: click_through.clone(), downloads: downloads.clone(), clock: clock.clone(), up_next: up_next.clone(), viz: viz.clone(), queue: queue.clone(), identify: identify_island.clone(), themes: theme_items });
+    app.manage(TrayHandles {
+        click_through: click_through.clone(),
+        downloads: downloads.clone(),
+        clock: clock.clone(),
+        up_next: up_next.clone(),
+        viz: viz.clone(),
+        queue: queue.clone(),
+        identify: identify_island.clone(),
+        themes: theme_items,
+    });
 
     let mut tray = TrayIconBuilder::with_id(crate::library::batchrun::TRAY_ID)
         .tooltip("Lemma")
@@ -780,7 +936,10 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 "identify-island" => {
                     let want = !app.state::<Settings>().get().identify_island;
                     let c = apply(app, |c| c.identify_island = want);
-                    let _ = app.state::<TrayHandles>().identify.set_checked(c.identify_island);
+                    let _ = app
+                        .state::<TrayHandles>()
+                        .identify
+                        .set_checked(c.identify_island);
                 }
                 "identify-song" => crate::identify::identifyrun::start(app, false),
                 "click-through" => run_action(app, Action::ClickThrough),
@@ -796,15 +955,27 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 "shuffle" => run_action(app, Action::Shuffle),
                 "repeat" => run_action(app, Action::Repeat),
                 "batch-lyrics" => {
-                    crate::library::batchrun::toggle(app, Job::Lyrics, fetch_lyrics.clone(), fetch_covers.clone());
+                    crate::library::batchrun::toggle(
+                        app,
+                        Job::Lyrics,
+                        fetch_lyrics.clone(),
+                        fetch_covers.clone(),
+                    );
                 }
                 "batch-covers" => {
-                    crate::library::batchrun::toggle(app, Job::Covers, fetch_covers.clone(), fetch_lyrics.clone());
+                    crate::library::batchrun::toggle(
+                        app,
+                        Job::Covers,
+                        fetch_covers.clone(),
+                        fetch_lyrics.clone(),
+                    );
                 }
                 "name-file" => crate::fingerprint::fingerprintrun::name_current(app),
                 "vlc-setup" | "library-folder" | "fix-song" | "identify-setup" => {
                     // Make sure the island is on screen, then ask the UI to open the form.
-                    app.state::<OverlayState>().user_hidden.store(false, Ordering::Relaxed);
+                    app.state::<OverlayState>()
+                        .user_hidden
+                        .store(false, Ordering::Relaxed);
                     let kind = match event.id.as_ref() {
                         "vlc-setup" => "vlc",
                         "fix-song" => "fix",
@@ -825,7 +996,10 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                         crate::shell::startup::open_folder(&dir);
                     }
                 }
-                "quit" => app.exit(0),
+                "quit" => {
+                    crate::sleep::sleeprun::restore_now(app);
+                    app.exit(0)
+                }
                 _ => {}
             }
         });

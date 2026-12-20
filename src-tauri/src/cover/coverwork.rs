@@ -10,8 +10,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::cover::{Endpoints, Resolver};
 use crate::library;
-use crate::media::model::RETRY_EPOCH;
 use crate::library::schedule::{Msg, Queue, Wait};
+use crate::media::model::RETRY_EPOCH;
 use crate::shell::settings::Settings;
 
 /// What the UI receives. `key` is the track it belongs to (`MediaState.track_key`).
@@ -40,9 +40,13 @@ pub fn start(app: &AppHandle) -> mpsc::Sender<Msg> {
         .name("cover".into())
         .spawn(move || {
             let dir = crate::shell::paths::app_dir();
-            let mut resolver = Resolver::new(Endpoints::default(), dir.as_ref().map(|d| d.join("covers")))
-                .with_log(dir.as_ref().map(|d| d.join("covers.log")));
-            resolver.note(format!("--- Lemma {} cover worker started ---", env!("CARGO_PKG_VERSION")));
+            let mut resolver =
+                Resolver::new(Endpoints::default(), dir.as_ref().map(|d| d.join("covers")))
+                    .with_log(dir.as_ref().map(|d| d.join("covers.log")));
+            resolver.note(format!(
+                "--- Lemma {} cover worker started ---",
+                env!("CARGO_PKG_VERSION")
+            ));
             let mut seen_epoch = RETRY_EPOCH.load(Ordering::Relaxed);
             let mut queue = Queue::new();
             loop {
@@ -68,15 +72,21 @@ pub fn start(app: &AppHandle) -> mpsc::Sender<Msg> {
                     queue.clear();
                     continue;
                 }
-                resolver.set_store(library::dirs_for(cfg.library_root.as_deref()).map(|d| d.covers));
-                resolver.set_picks(library::picks::path(cfg.library_root.as_deref(), dir.as_deref()));
+                resolver
+                    .set_store(library::dirs_for(cfg.library_root.as_deref()).map(|d| d.covers));
+                resolver.set_picks(library::picks::path(
+                    cfg.library_root.as_deref(),
+                    dir.as_deref(),
+                ));
                 let epoch = RETRY_EPOCH.load(Ordering::Relaxed);
                 if epoch != seen_epoch {
                     seen_epoch = epoch;
                     resolver.forget_misses();
                 }
 
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| resolver.resolve(&task.query)));
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    resolver.resolve(&task.query)
+                }));
                 match result {
                     Ok(Some(found)) => {
                         if task.show {
@@ -99,10 +109,14 @@ pub fn start(app: &AppHandle) -> mpsc::Sender<Msg> {
                             // (the UI treats an empty `art` as none).
                             let handle = app.state::<CoverHandle>();
                             let stale = handle.latest.lock().ok().is_some_and(|slot| {
-                                slot.as_ref().is_some_and(|p| p.key == task.query.key && !p.art.is_empty())
+                                slot.as_ref()
+                                    .is_some_and(|p| p.key == task.query.key && !p.art.is_empty())
                             });
                             if stale {
-                                let payload = Payload { key: task.query.key.clone(), art: String::new() };
+                                let payload = Payload {
+                                    key: task.query.key.clone(),
+                                    art: String::new(),
+                                };
                                 if let Ok(mut slot) = handle.latest.lock() {
                                     *slot = Some(payload.clone());
                                 }
@@ -110,7 +124,10 @@ pub fn start(app: &AppHandle) -> mpsc::Sender<Msg> {
                             }
                         }
                     }
-                    Err(_) => resolver.note(format!("lookup panicked for {:?}; see crash.log", task.query.title)),
+                    Err(_) => resolver.note(format!(
+                        "lookup panicked for {:?}; see crash.log",
+                        task.query.title
+                    )),
                 }
                 if !task.show && resolver.used_network {
                     queue.pause_warm(Instant::now());

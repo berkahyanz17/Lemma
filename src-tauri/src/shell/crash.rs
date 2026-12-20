@@ -4,7 +4,9 @@
 use std::io::Write;
 
 pub fn append(text: &str) {
-    let Some(dir) = crate::shell::paths::app_dir() else { return };
+    let Some(dir) = crate::shell::paths::app_dir() else {
+        return;
+    };
     let _ = std::fs::create_dir_all(&dir);
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
@@ -24,7 +26,10 @@ pub fn install() {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let thread = std::thread::current();
-        append(&format!("panic in thread '{}': {info}", thread.name().unwrap_or("?")));
+        append(&format!(
+            "panic in thread '{}': {info}",
+            thread.name().unwrap_or("?")
+        ));
         default(info);
     }));
 }

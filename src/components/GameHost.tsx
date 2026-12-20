@@ -49,9 +49,12 @@ export function GameHost({ id, songKey, shown, onClose }: { id: GameId; songKey:
     const ctx = el?.getContext("2d");
     if (!el || !ctx) return;
     const dpr = window.devicePixelRatio || 1;
-    if (el.width !== game.w * dpr) {
-      el.width = game.w * dpr;
-      el.height = game.h * dpr;
+    // Compare both sides: a canvas starts at 300x150, so at 125% a 240-wide game would keep the default height.
+    const bw = Math.round(game.w * dpr);
+    const bh = Math.round(game.h * dpr);
+    if (el.width !== bw || el.height !== bh) {
+      el.width = bw;
+      el.height = bh;
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, game.w, game.h);

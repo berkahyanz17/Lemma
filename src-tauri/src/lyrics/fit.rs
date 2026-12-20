@@ -63,7 +63,18 @@ pub fn similar(a: &str, b: &str) -> bool {
 
 /// "A, B", "A & B", "A feat. B", "A x B" -> ["A, B ...", "A", "B"]: the whole text first, then each name.
 fn names(artist: &str) -> Vec<String> {
-    const SEPS: [&str; 10] = [", ", " & ", "; ", " feat. ", " feat ", " ft. ", " featuring ", " x ", " and ", " + "];
+    const SEPS: [&str; 10] = [
+        ", ",
+        " & ",
+        "; ",
+        " feat. ",
+        " feat ",
+        " ft. ",
+        " featuring ",
+        " x ",
+        " and ",
+        " + ",
+    ];
     // ASCII lowercase keeps byte offsets, and the separators are ASCII, so every cut is a char boundary.
     let lower = artist.to_ascii_lowercase();
     let mut out = vec![artist.trim().to_string()];
@@ -131,8 +142,14 @@ mod tests {
     #[test]
     fn artists_with_several_names_fit_each_other() {
         assert!(artist_fits("Daft Punk", "Daft Punk"));
-        assert!(artist_fits("Daft Punk", "Daft Punk feat. Pharrell Williams"));
-        assert!(artist_fits("Daft Punk, Pharrell Williams", "Pharrell Williams"));
+        assert!(artist_fits(
+            "Daft Punk",
+            "Daft Punk feat. Pharrell Williams"
+        ));
+        assert!(artist_fits(
+            "Daft Punk, Pharrell Williams",
+            "Pharrell Williams"
+        ));
         assert!(artist_fits("Simon & Garfunkel", "Simon"));
         assert!(!artist_fits("Coldplay", "Daft Punk"));
         assert!(!artist_fits("", "Daft Punk"));
@@ -142,7 +159,11 @@ mod tests {
     fn names_split_on_the_usual_separators() {
         assert_eq!(names("A"), vec!["A".to_string()]);
         let n = names("A, B & C");
-        assert!(n.contains(&"A".to_string()) && n.contains(&"B".to_string()) && n.contains(&"C".to_string()));
+        assert!(
+            n.contains(&"A".to_string())
+                && n.contains(&"B".to_string())
+                && n.contains(&"C".to_string())
+        );
         let n = names("Ed Sheeran feat. Justin Bieber");
         assert!(n.contains(&"Ed Sheeran".to_string()) && n.contains(&"Justin Bieber".to_string()));
     }

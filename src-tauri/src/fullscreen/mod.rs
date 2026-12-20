@@ -17,15 +17,20 @@ pub const LABEL: &str = "lyrics";
 /// always runs on a thread of its own.
 pub fn toggle(app: &AppHandle) {
     let app = app.clone();
-    let _ = std::thread::Builder::new().name("fullscreen-lyrics".into()).spawn(move || {
-        if let Some(window) = app.get_webview_window(LABEL) {
-            let _ = window.close();
-        } else if let Err(e) = open(&app) {
-            if let Some(dir) = crate::shell::paths::app_dir() {
-                append_log(&dir.join("fullscreen.log"), &format!("could not open the lyrics window: {e}"));
+    let _ = std::thread::Builder::new()
+        .name("fullscreen-lyrics".into())
+        .spawn(move || {
+            if let Some(window) = app.get_webview_window(LABEL) {
+                let _ = window.close();
+            } else if let Err(e) = open(&app) {
+                if let Some(dir) = crate::shell::paths::app_dir() {
+                    append_log(
+                        &dir.join("fullscreen.log"),
+                        &format!("could not open the lyrics window: {e}"),
+                    );
+                }
             }
-        }
-    });
+        });
 }
 
 fn open(app: &AppHandle) -> Result<(), String> {
@@ -41,7 +46,10 @@ fn open(app: &AppHandle) -> Result<(), String> {
         .build()
         .map_err(|e| e.to_string())?;
     if let Some(monitor) = crate::shell::overlay::target_monitor(app) {
-        let _ = window.set_position(PhysicalPosition::new(monitor.position().x, monitor.position().y));
+        let _ = window.set_position(PhysicalPosition::new(
+            monitor.position().x,
+            monitor.position().y,
+        ));
     }
     // A moment for the move to land, so fullscreen picks the right monitor.
     std::thread::sleep(Duration::from_millis(60));

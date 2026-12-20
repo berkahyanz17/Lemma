@@ -38,7 +38,12 @@ mod tests {
         assert_eq!(p.file_name().unwrap(), "names.json");
         let file = Path::new("C:\\Music\\track01.mp3");
         assert_eq!(get(&p, file), None);
-        let pick = Pick { title: "Song".into(), artist: "Band".into(), album: "LP".into(), duration_s: 200 };
+        let pick = Pick {
+            title: "Song".into(),
+            artist: "Band".into(),
+            album: "LP".into(),
+            duration_s: 200,
+        };
         set(&p, file, Some(&pick)).unwrap();
         assert_eq!(get(&p, file), Some(pick));
         assert_eq!(get(&p, Path::new("C:\\Music\\track02.mp3")), None);

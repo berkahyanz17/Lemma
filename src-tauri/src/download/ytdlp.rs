@@ -44,9 +44,13 @@ pub fn existing(dir: &Path, stem: &str) -> Option<PathBuf> {
     let rd = fs::read_dir(dir).ok()?;
     rd.flatten().map(|e| e.path()).find(|p| {
         p.is_file()
-            && p.file_stem().is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case(stem))
-            && p.extension()
-                .is_some_and(|e| AUDIO_EXTS.iter().any(|x| e.to_string_lossy().eq_ignore_ascii_case(x)))
+            && p.file_stem()
+                .is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case(stem))
+            && p.extension().is_some_and(|e| {
+                AUDIO_EXTS
+                    .iter()
+                    .any(|x| e.to_string_lossy().eq_ignore_ascii_case(x))
+            })
     })
 }
 
@@ -102,10 +106,17 @@ pub fn args(song: &Song, dir: &Path, runtime: Option<Runtime>) -> Vec<String> {
         crate::lyrics::lrc::first_artist(&song.artist),
         crate::lyrics::lrc::simplify_title(&song.title)
     );
-    let mut a: Vec<String> = ["--ignore-config", "--no-playlist", "--no-progress", "--newline", "--windows-filenames", "--no-mtime"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+    let mut a: Vec<String> = [
+        "--ignore-config",
+        "--no-playlist",
+        "--no-progress",
+        "--newline",
+        "--windows-filenames",
+        "--no-mtime",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
     a.extend(["-f".into(), "bestaudio[ext=m4a]/bestaudio".into()]);
     if song.duration_s > 0 {
         let lo = song.duration_s.saturating_sub(4);
@@ -140,9 +151,17 @@ pub struct Exec {
 }
 
 /// Run a program, collecting the last lines of output. Killed on `stop` or after `timeout`.
-pub fn exec(exe: &Path, args: &[String], timeout: Duration, stop: &AtomicBool) -> std::io::Result<Exec> {
+pub fn exec(
+    exe: &Path,
+    args: &[String],
+    timeout: Duration,
+    stop: &AtomicBool,
+) -> std::io::Result<Exec> {
     let mut cmd = Command::new(exe);
-    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -151,7 +170,10 @@ pub fn exec(exe: &Path, args: &[String], timeout: Duration, stop: &AtomicBool) -
     let mut child = cmd.spawn()?;
     let lines: Arc<Mutex<Vec<String>>> = Arc::default();
     let mut readers = Vec::new();
-    fn pump<R: Read + Send + 'static>(r: R, lines: Arc<Mutex<Vec<String>>>) -> std::thread::JoinHandle<()> {
+    fn pump<R: Read + Send + 'static>(
+        r: R,
+        lines: Arc<Mutex<Vec<String>>>,
+    ) -> std::thread::JoinHandle<()> {
         std::thread::spawn(move || {
             for line in BufReader::new(r).lines().map_while(Result::ok) {
                 if let Ok(mut v) = lines.lock() {
@@ -193,11 +215,23 @@ pub fn exec(exe: &Path, args: &[String], timeout: Duration, stop: &AtomicBool) -
         }
     }
     let tail = lines.lock().map(|v| v.join("\n")).unwrap_or_default();
-    Ok(Exec { code: status.code(), tail, killed, timed_out })
+    Ok(Exec {
+        code: status.code(),
+        tail,
+        killed,
+        timed_out,
+    })
 }
 
 /// Fetch one song into `dir`.
-pub fn fetch(exe: &Path, song: &Song, dir: &Path, runtime: Option<Runtime>, timeout: Duration, stop: &AtomicBool) -> Outcome {
+pub fn fetch(
+    exe: &Path,
+    song: &Song,
+    dir: &Path,
+    runtime: Option<Runtime>,
+    timeout: Duration,
+    stop: &AtomicBool,
+) -> Outcome {
     let name = stem(song);
     if let Some(p) = existing(dir, &name) {
         return Outcome::Saved(p);
@@ -256,7 +290,8 @@ pub fn install(tools: &Path, base: &str) -> Result<PathBuf, String> {
         .user_agent(concat!("Lemma/", env!("CARGO_PKG_VERSION")))
         .build()
         .into();
-    let sums = String::from_utf8_lossy(&get_bytes(&agent, &format!("{base}/{SUMS}"), 1 << 20)?).into_owned();
+    let sums = String::from_utf8_lossy(&get_bytes(&agent, &format!("{base}/{SUMS}"), 1 << 20)?)
+        .into_owned();
     let want = expected_hash(&sums, EXE).ok_or("the release has no checksum for yt-dlp.exe")?;
     let exe = get_bytes(&agent, &format!("{base}/{EXE}"), MAX_EXE_BYTES)?;
     let got = sha256::hex(&exe);
@@ -293,7 +328,13 @@ mod tests {
     }
 
     fn song() -> Song {
-        Song { title: "Hey Jude - Remastered 2015".into(), artist: "The Beatles, Someone".into(), duration_s: 431, album: String::new(), cover: None }
+        Song {
+            title: "Hey Jude - Remastered 2015".into(),
+            artist: "The Beatles, Someone".into(),
+            duration_s: 431,
+            album: String::new(),
+            cover: None,
+        }
     }
 
     #[test]
@@ -303,12 +344,22 @@ mod tests {
         assert!(a.contains(&"duration >= 427 & duration <= 435".to_string()));
         assert!(a.windows(2).any(|w| w == ["--js-runtimes", "node"]));
         assert_eq!(a.last().unwrap(), "ytsearch5:The Beatles Hey Jude");
-        assert!(a.iter().any(|x| x.ends_with("The Beatles - Hey Jude.%(ext)s")));
+        assert!(a
+            .iter()
+            .any(|x| x.ends_with("The Beatles - Hey Jude.%(ext)s")));
         let none = args(&song(), Path::new("/m"), None);
         assert!(!none.iter().any(|x| x == "--js-runtimes"));
         // a percent sign in a title must not become a yt-dlp template field
-        let p = Song { title: "100% Pure".into(), artist: "A".into(), duration_s: 0, album: String::new(), cover: None };
-        assert!(args(&p, Path::new("/m"), None).iter().any(|x| x.contains("100%% Pure.%(ext)s")));
+        let p = Song {
+            title: "100% Pure".into(),
+            artist: "A".into(),
+            duration_s: 0,
+            album: String::new(),
+            cover: None,
+        };
+        assert!(args(&p, Path::new("/m"), None)
+            .iter()
+            .any(|x| x.contains("100%% Pure.%(ext)s")));
     }
 
     #[test]
@@ -319,11 +370,20 @@ mod tests {
                 _ => n.map(String::from),
             }
         };
-        assert_eq!(detect_runtime(probe(Some("deno 2.5.0 (stable)"), None)), Some(Runtime::Deno));
+        assert_eq!(
+            detect_runtime(probe(Some("deno 2.5.0 (stable)"), None)),
+            Some(Runtime::Deno)
+        );
         assert_eq!(detect_runtime(probe(Some("deno 1.46.3"), None)), None);
-        assert_eq!(detect_runtime(probe(None, Some("v22.11.0"))), Some(Runtime::Node));
+        assert_eq!(
+            detect_runtime(probe(None, Some("v22.11.0"))),
+            Some(Runtime::Node)
+        );
         assert_eq!(detect_runtime(probe(None, Some("v20.9.0"))), None);
-        assert_eq!(detect_runtime(probe(Some("deno 2.3.1"), Some("v18.0.0"))), Some(Runtime::Deno));
+        assert_eq!(
+            detect_runtime(probe(Some("deno 2.3.1"), Some("v18.0.0"))),
+            Some(Runtime::Deno)
+        );
         assert_eq!(detect_runtime(probe(None, None)), None);
     }
 
@@ -339,14 +399,21 @@ mod tests {
 
     #[test]
     fn checksum_lookup() {
-        let sums = format!("{}  yt-dlp\n{}  yt-dlp.exe\n", "a".repeat(64), "B".repeat(64));
+        let sums = format!(
+            "{}  yt-dlp\n{}  yt-dlp.exe\n",
+            "a".repeat(64),
+            "B".repeat(64)
+        );
         assert_eq!(expected_hash(&sums, "yt-dlp.exe"), Some("b".repeat(64)));
         assert_eq!(expected_hash(&sums, "nope"), None);
     }
 
     #[test]
     fn error_line_choice() {
-        assert_eq!(last_error("a\nERROR: Sign in to confirm\nb"), "ERROR: Sign in to confirm");
+        assert_eq!(
+            last_error("a\nERROR: Sign in to confirm\nb"),
+            "ERROR: Sign in to confirm"
+        );
         assert_eq!(last_error("one\ntwo"), "two");
     }
 
@@ -367,19 +434,37 @@ mod tests {
         let stop = AtomicBool::new(false);
         let t = Duration::from_secs(10);
         // writes the file named by -o, like yt-dlp
-        let ok = stub(&d, r#"while [ $# -gt 0 ]; do [ "$1" = "-o" ] && o="$2"; shift; done; echo hi > "$(echo "$o" | sed 's/%(ext)s/m4a/')"; exit 101"#);
+        let ok = stub(
+            &d,
+            r#"while [ $# -gt 0 ]; do [ "$1" = "-o" ] && o="$2"; shift; done; echo hi > "$(echo "$o" | sed 's/%(ext)s/m4a/')"; exit 101"#,
+        );
         match fetch(&ok, &song(), &out, None, t, &stop) {
             Outcome::Saved(p) => assert!(p.ends_with("The Beatles - Hey Jude.m4a")),
             o => panic!("{o:?}"),
         }
         // second call: already there, the tool is not needed
-        assert!(matches!(fetch(Path::new("/nonexistent"), &song(), &out, None, t, &stop), Outcome::Saved(_)));
+        assert!(matches!(
+            fetch(Path::new("/nonexistent"), &song(), &out, None, t, &stop),
+            Outcome::Saved(_)
+        ));
 
-        let other = Song { title: "Other".into(), artist: "X".into(), duration_s: 100, album: String::new(), cover: None };
+        let other = Song {
+            title: "Other".into(),
+            artist: "X".into(),
+            duration_s: 100,
+            album: String::new(),
+            cover: None,
+        };
         let none = stub(&d, "exit 0");
-        assert_eq!(fetch(&none, &other, &out, None, t, &stop), Outcome::NotFound);
+        assert_eq!(
+            fetch(&none, &other, &out, None, t, &stop),
+            Outcome::NotFound
+        );
         let bad = stub(&d, "echo 'ERROR: video unavailable' >&2; exit 1");
-        assert_eq!(fetch(&bad, &other, &out, None, t, &stop), Outcome::Failed("ERROR: video unavailable".into()));
+        assert_eq!(
+            fetch(&bad, &other, &out, None, t, &stop),
+            Outcome::Failed("ERROR: video unavailable".into())
+        );
         let slow = stub(&d, "sleep 5");
         assert_eq!(
             fetch(&slow, &other, &out, None, Duration::from_millis(300), &stop),
@@ -387,7 +472,17 @@ mod tests {
         );
         stop.store(true, Ordering::Relaxed);
         assert_eq!(fetch(&slow, &other, &out, None, t, &stop), Outcome::Stopped);
-        assert!(matches!(fetch(Path::new("/nonexistent"), &other, &out, None, t, &AtomicBool::new(false)), Outcome::Failed(_)));
+        assert!(matches!(
+            fetch(
+                Path::new("/nonexistent"),
+                &other,
+                &out,
+                None,
+                t,
+                &AtomicBool::new(false)
+            ),
+            Outcome::Failed(_)
+        ));
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -404,7 +499,11 @@ mod tests {
                 let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
                 match files.iter().find(|(p, _)| *p == path) {
                     Some((_, body)) => {
-                        let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                        let _ = write!(
+                            s,
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        );
                         let _ = s.write_all(body);
                     }
                     None => {
@@ -420,14 +519,20 @@ mod tests {
     fn install_verifies_checksum() {
         let exe = b"MZ fake exe bytes".to_vec();
         let good = format!("{}  {EXE}\n", sha256::hex(&exe));
-        let base = serve(vec![("/yt-dlp.exe", exe.clone()), ("/SHA2-256SUMS", good.into_bytes())]);
+        let base = serve(vec![
+            ("/yt-dlp.exe", exe.clone()),
+            ("/SHA2-256SUMS", good.into_bytes()),
+        ]);
         let d = scratch("install");
         let path = install(&d.join("tools"), &base).unwrap();
         assert_eq!(fs::read(&path).unwrap(), exe);
         assert!(!d.join("tools").join("yt-dlp.exe.part").exists());
 
         let bad = format!("{}  {EXE}\n", "0".repeat(64));
-        let base = serve(vec![("/yt-dlp.exe", exe), ("/SHA2-256SUMS", bad.into_bytes())]);
+        let base = serve(vec![
+            ("/yt-dlp.exe", exe),
+            ("/SHA2-256SUMS", bad.into_bytes()),
+        ]);
         let d2 = scratch("install-bad");
         let err = install(&d2.join("tools"), &base).unwrap_err();
         assert!(err.contains("checksum"), "{err}");

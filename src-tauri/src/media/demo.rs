@@ -40,7 +40,10 @@ impl Reader {
                 self.since = Instant::now();
                 return;
             }
-            Cmd::SwitchSource | Cmd::ShowSystem | Cmd::Shuffle | Cmd::Repeat | Cmd::Volume(_) => return,
+            Cmd::SwitchSource | Cmd::ShowSystem | Cmd::Shuffle | Cmd::Repeat | Cmd::Volume(_) => {
+                return
+            }
+            Cmd::SetVolume(_) => return,
             Cmd::Stop => {
                 self.playing = false;
                 self.base_ms = 0;

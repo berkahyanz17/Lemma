@@ -6,6 +6,7 @@ import { GAME_SIZE, type GameId } from "../lib/games";
 import { pickMode } from "../lib/mode";
 import { usePersisted } from "../hooks/usePersisted";
 import { useClock } from "../hooks/useClock";
+import { useSleep } from "../hooks/useSleep";
 import { useAccent } from "../hooks/useAccent";
 import { useArt } from "../hooks/useArt";
 import { useLyricIndex, useLyrics } from "../hooks/useLyrics";
@@ -99,11 +100,10 @@ export default function Lemma() {
   useEffect(() => {
     document.documentElement.dataset.theme = settings.theme;
   }, [settings.theme]);
-  const { art, shown: artShown } = useArt(state, settings.covers);
-  const accent = useAccent(art);
-
   const fetched = useLyrics(state.trackKey);
   const available = settings.lyrics ? fetched : null;
+  const { art, shown: artShown } = useArt(state, settings.covers, available);
+  const accent = useAccent(art);
   // Hidden lyrics behave as if there were none: no lyric block, no lyric line in the peek.
   const lyrics = showLyrics ? available : null;
   // Plain lyrics have no timing: they are a scrollable block and nothing follows the song.
@@ -141,6 +141,7 @@ export default function Lemma() {
   // In click-through mode hovering only fades the island; it never opens it (you can't click it anyway).
   const hovering = hover && !settings.clickThrough;
   const clock = useClock(settings.clock);
+  const sleepLeft = useSleep();
 
   const mode = pickMode({
     flash: flash !== null,
@@ -309,7 +310,7 @@ export default function Lemma() {
         return <OtherIsland key={id} o={o} look={lookOf(id, SIZE.mini, !list.includes(id))} shown={list.includes(id)} setOver={setOver} onPick={() => switchTo(arrangement.bring(id))} />;
       })}
       {identifyOn && (
-        <IdentifyIsland onBring={() => arrangement.bring("identify")} state={identify} view={identifyView_} look={identifyLook} shown={list.includes("identify")} setOver={setOver} onSetup={() => setup.openSetup("identify")} tools={{ vlc: state.app === "VLC", lyricsOn: showLyrics, autoSave: settings.downloads, openSetup: setup.openSetup }} />
+        <IdentifyIsland onBring={() => arrangement.bring("identify")} state={identify} view={identifyView_} look={identifyLook} shown={list.includes("identify")} setOver={setOver} onSetup={() => setup.openSetup("identify")} tools={{ sleepLeft, vlc: state.app === "VLC", lyricsOn: showLyrics, autoSave: settings.downloads, openSetup: setup.openSetup }} />
       )}
       <MainIsland
         look={mainLook}
@@ -318,6 +319,7 @@ export default function Lemma() {
         art={artShown}
         settings={settings}
         clock={clock}
+        sleepLeft={sleepLeft}
         lyric={lyric}
         flash={flash}
         setFlash={setFlash}

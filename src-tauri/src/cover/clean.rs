@@ -4,11 +4,27 @@
 
 /// Words that make a bracketed part of a title noise rather than part of the song's name.
 const NOISE: [&str; 14] = [
-    "official", "video", "audio", "lyric", "visuali", "mv", "m/v", "hd", "hq", "4k", "explicit", "full song", "clip", "music",
+    "official",
+    "video",
+    "audio",
+    "lyric",
+    "visuali",
+    "mv",
+    "m/v",
+    "hd",
+    "hq",
+    "4k",
+    "explicit",
+    "full song",
+    "clip",
+    "music",
 ];
 
 fn alnum(s: &str) -> String {
-    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 /// Drop "(...)" and "[...]" groups that are noise ("(Official Video)", "[HD]"); keep the others ("(feat. X)", "(Live)").
@@ -64,7 +80,8 @@ pub fn clean(title: &str, artist: &str) -> (String, String) {
     let mut artist = clean_artist(artist);
     if let Some((a, b)) = title.split_once(" - ") {
         let (a, b) = (a.trim(), b.trim());
-        let same = !artist.is_empty() && (alnum(&artist).contains(&alnum(a)) || alnum(a).contains(&alnum(&artist)));
+        let same = !artist.is_empty()
+            && (alnum(&artist).contains(&alnum(a)) || alnum(a).contains(&alnum(&artist)));
         if !b.is_empty() && !a.is_empty() && (artist.is_empty() || same) {
             if artist.is_empty() {
                 artist = a.to_string();
@@ -81,10 +98,19 @@ mod tests {
 
     #[test]
     fn noise_brackets_go_and_real_ones_stay() {
-        assert_eq!(strip_noise_groups("Glimpse of Us (Official Video)"), "Glimpse of Us");
+        assert_eq!(
+            strip_noise_groups("Glimpse of Us (Official Video)"),
+            "Glimpse of Us"
+        );
         assert_eq!(strip_noise_groups("Song [HD] (Lyrics)"), "Song");
-        assert_eq!(strip_noise_groups("Song (feat. Someone)"), "Song (feat. Someone)");
-        assert_eq!(strip_noise_groups("Song (Live at Wembley)"), "Song (Live at Wembley)");
+        assert_eq!(
+            strip_noise_groups("Song (feat. Someone)"),
+            "Song (feat. Someone)"
+        );
+        assert_eq!(
+            strip_noise_groups("Song (Live at Wembley)"),
+            "Song (Live at Wembley)"
+        );
         assert_eq!(strip_noise_groups("Broken (bracket"), "Broken (bracket");
     }
 
@@ -98,14 +124,26 @@ mod tests {
 
     #[test]
     fn the_artist_is_taken_out_of_the_title_when_it_matches_or_is_missing() {
-        assert_eq!(clean("Joji - Glimpse of Us (Official Video)", "Joji - Topic"), ("Glimpse of Us".into(), "Joji".into()));
-        assert_eq!(clean("Joji - Glimpse of Us", ""), ("Glimpse of Us".into(), "Joji".into()));
-        assert_eq!(clean("Glimpse of Us", "Joji"), ("Glimpse of Us".into(), "Joji".into()));
+        assert_eq!(
+            clean("Joji - Glimpse of Us (Official Video)", "Joji - Topic"),
+            ("Glimpse of Us".into(), "Joji".into())
+        );
+        assert_eq!(
+            clean("Joji - Glimpse of Us", ""),
+            ("Glimpse of Us".into(), "Joji".into())
+        );
+        assert_eq!(
+            clean("Glimpse of Us", "Joji"),
+            ("Glimpse of Us".into(), "Joji".into())
+        );
     }
 
     #[test]
     fn a_dash_that_is_part_of_the_name_is_left_alone() {
         // The channel is not the part before the dash, so the title is not split.
-        assert_eq!(clean("Song - Remix", "Some Label"), ("Song - Remix".into(), "Some Label".into()));
+        assert_eq!(
+            clean("Song - Remix", "Some Label"),
+            ("Song - Remix".into(), "Some Label".into())
+        );
     }
 }

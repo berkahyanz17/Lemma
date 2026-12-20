@@ -56,8 +56,20 @@ pub fn migrate_autostart() {}
 pub fn set_autostart(on: bool) -> bool {
     let ok = |o: Option<std::process::Output>| o.is_some_and(|o| o.status.success());
     if on {
-        let Ok(exe) = std::env::current_exe() else { return false };
-        ok(reg(&["add", RUN_KEY, "/v", VALUE, "/t", "REG_SZ", "/d", &run_value(&exe), "/f"]))
+        let Ok(exe) = std::env::current_exe() else {
+            return false;
+        };
+        ok(reg(&[
+            "add",
+            RUN_KEY,
+            "/v",
+            VALUE,
+            "/t",
+            "REG_SZ",
+            "/d",
+            &run_value(&exe),
+            "/f",
+        ]))
     } else {
         // Already absent counts as success.
         ok(reg(&["delete", RUN_KEY, "/v", VALUE, "/f"])) || !autostart_enabled()

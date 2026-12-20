@@ -4,6 +4,7 @@ import { useHotkeys } from "../hooks/useHotkeys";
 import type { SetupKind } from "../lib/mode";
 import type { IdentifyState } from "../lib/types";
 import { IdentifyDot } from "./IdentifyPill";
+import { sleepLabel } from "../hooks/useSleep";
 
 /** One icon button. `key` is the hotkey action it shares (for the caption), `on` lights a toggle. */
 interface Tool {
@@ -36,10 +37,12 @@ const ICON = {
   volDown: svg(<path d="M4 10v4h3l4 3.5v-11L7 10zM15 12h5" />),
   volUp: svg(<path d="M4 10v4h3l4 3.5v-11L7 10zM15 12h5M17.5 9.5v5" />),
   vlc: svg(<path d="M9 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 12h9M18 12v3M21 12v2" />),
+  sleep: svg(<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5zM15 4h4l-4 4h4" />),
   update: svg(<path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 16V8M8.5 11.5 12 8l3.5 3.5" />),
 };
 
 export interface ToolsInfo {
+  sleepLeft: number | null;
   vlc: boolean;
   lyricsOn: boolean;
   autoSave: boolean;
@@ -76,6 +79,15 @@ export function ToolsPanel({ state, info }: { state: IdentifyState; info: ToolsI
           { id: "vs", label: "VLC setup", icon: ICON.vlc, run: () => info.openSetup("vlc") },
         ]
       : []),
+    {
+      id: "sleep",
+      label: info.sleepLeft === null ? "Sleep timer: off" : `Sleep timer: ${sleepLabel(info.sleepLeft)} left`,
+      key: "sleep",
+      icon: ICON.sleep,
+      run: act("sleep"),
+      on: info.sleepLeft !== null,
+      toggle: true,
+    },
     { id: "update", label: "Check for updates", icon: ICON.update, run: tool("update") },
   ];
 

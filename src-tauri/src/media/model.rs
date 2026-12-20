@@ -63,7 +63,14 @@ pub struct Other {
 
 impl Other {
     pub fn from_state(s: &MediaState, kind: &str) -> Self {
-        Self { kind: kind.into(), app: s.app.clone(), title: s.title.clone(), artist: s.artist.clone(), art: s.art.clone(), key: s.key.clone() }
+        Self {
+            kind: kind.into(),
+            app: s.app.clone(),
+            title: s.title.clone(),
+            artist: s.artist.clone(),
+            art: s.art.clone(),
+            key: s.key.clone(),
+        }
     }
 }
 
@@ -95,7 +102,12 @@ pub fn session_keys(apps: &[String]) -> Vec<String> {
 
 /// Which of the sessions to show: the one asked for (by key), else Windows' current one (by app id,
 /// the first session of that app), else the first. `None` when there are none.
-pub fn choose_session(keys: &[String], apps: &[String], current: Option<&str>, focus: Option<&str>) -> Option<usize> {
+pub fn choose_session(
+    keys: &[String],
+    apps: &[String],
+    current: Option<&str>,
+    focus: Option<&str>,
+) -> Option<usize> {
     focus
         .and_then(|k| keys.iter().position(|x| x == k))
         .or_else(|| current.and_then(|n| apps.iter().position(|a| a == n)))
@@ -237,6 +249,8 @@ pub enum Cmd {
     Volume(i32),
     /// VLC only: stop playback (the track goes back to its start).
     Stop,
+    /// VLC only: set the volume to a raw value (0..512, 256 = 100%); used by the sleep timer's fade.
+    SetVolume(i32),
     /// Show the other player (handled by the media thread, not by the players).
     SwitchSource,
     /// Show the Windows media session (not VLC), handled by the media thread.
@@ -319,7 +333,12 @@ mod tests {
     }
 
     fn brief(app: &str, title: &str, playing: bool) -> Brief {
-        Brief { app: app.into(), title: title.into(), artist: "a".into(), playing }
+        Brief {
+            app: app.into(),
+            title: title.into(),
+            artist: "a".into(),
+            playing,
+        }
     }
 
     fn strings(v: &[&str]) -> Vec<String> {
@@ -331,8 +350,15 @@ mod tests {
         let apps = strings(&["spotify", "chrome", "edge"]);
         let keys = session_keys(&apps);
         assert_eq!(choose_session(&keys, &apps, Some("chrome"), None), Some(1));
-        assert_eq!(choose_session(&keys, &apps, Some("chrome"), Some("edge#0")), Some(2));
-        assert_eq!(choose_session(&keys, &apps, Some("chrome"), Some("gone#0")), Some(1), "a vanished pick falls back");
+        assert_eq!(
+            choose_session(&keys, &apps, Some("chrome"), Some("edge#0")),
+            Some(2)
+        );
+        assert_eq!(
+            choose_session(&keys, &apps, Some("chrome"), Some("gone#0")),
+            Some(1),
+            "a vanished pick falls back"
+        );
         assert_eq!(choose_session(&keys, &apps, None, None), Some(0));
         assert_eq!(choose_session(&keys, &apps, Some("unknown"), None), Some(0));
         assert_eq!(choose_session(&[], &[], Some("chrome"), None), None);
@@ -342,11 +368,28 @@ mod tests {
     fn two_tabs_of_one_browser_get_their_own_keys_and_can_be_picked() {
         let apps = strings(&["chrome.exe", "Spotify.exe", "chrome.exe", "chrome.exe"]);
         let keys = session_keys(&apps);
-        assert_eq!(keys, strings(&["chrome.exe#0", "Spotify.exe#0", "chrome.exe#1", "chrome.exe#2"]));
-        assert_eq!(choose_session(&keys, &apps, Some("chrome.exe"), Some("chrome.exe#2")), Some(3));
-        assert_eq!(choose_session(&keys, &apps, Some("chrome.exe"), Some("chrome.exe#1")), Some(2));
+        assert_eq!(
+            keys,
+            strings(&[
+                "chrome.exe#0",
+                "Spotify.exe#0",
+                "chrome.exe#1",
+                "chrome.exe#2"
+            ])
+        );
+        assert_eq!(
+            choose_session(&keys, &apps, Some("chrome.exe"), Some("chrome.exe#2")),
+            Some(3)
+        );
+        assert_eq!(
+            choose_session(&keys, &apps, Some("chrome.exe"), Some("chrome.exe#1")),
+            Some(2)
+        );
         // Windows' own choice only knows the app, so it resolves to that app's first session.
-        assert_eq!(choose_session(&keys, &apps, Some("chrome.exe"), None), Some(0));
+        assert_eq!(
+            choose_session(&keys, &apps, Some("chrome.exe"), None),
+            Some(0)
+        );
     }
 
     #[test]
@@ -359,14 +402,19 @@ mod tests {
             brief("vlc", "", true),
             brief("firefox", "Radio", true),
         ];
-        assert_eq!(extra_indices(&all, Some(("spotify", "Song", "a"))), vec![1, 5]);
+        assert_eq!(
+            extra_indices(&all, Some(("spotify", "Song", "a"))),
+            vec![1, 5]
+        );
         assert_eq!(extra_indices(&all, None), vec![0, 1, 5]);
         assert!(extra_indices(&[], None).is_empty());
     }
 
     #[test]
     fn at_most_three_extra_islands() {
-        let all: Vec<Brief> = (0..8).map(|i| brief(&format!("app{i}"), "t", true)).collect();
+        let all: Vec<Brief> = (0..8)
+            .map(|i| brief(&format!("app{i}"), "t", true))
+            .collect();
         assert_eq!(extra_indices(&all, None).len(), MAX_OTHERS);
     }
 
@@ -374,7 +422,14 @@ mod tests {
     fn a_change_in_the_others_counts_as_a_change() {
         let a = MediaState::default();
         let mut b = a.clone();
-        b.others.push(Other { kind: "vlc".into(), app: "VLC".into(), title: "t".into(), artist: "".into(), art: None, key: "VLC#0".into() });
+        b.others.push(Other {
+            kind: "vlc".into(),
+            app: "VLC".into(),
+            title: "t".into(),
+            artist: "".into(),
+            art: None,
+            key: "VLC#0".into(),
+        });
         assert!(!a.same_except_position(&b));
     }
 
@@ -402,7 +457,10 @@ mod tests {
         use Source::*;
         // system wins ties
         assert_eq!(choose_source(true, true, Some(true), None), (System, None));
-        assert_eq!(choose_source(true, false, Some(false), None), (System, None));
+        assert_eq!(
+            choose_source(true, false, Some(false), None),
+            (System, None)
+        );
         // VLC takes over when it plays and the system doesn't
         assert_eq!(choose_source(true, false, Some(true), None), (Vlc, None));
         // ... or when the system has nothing
@@ -416,13 +474,22 @@ mod tests {
     fn a_manual_choice_sticks_until_that_player_goes_away() {
         use Source::*;
         // both playing: the system would win, the pin keeps VLC
-        assert_eq!(choose_source(true, true, Some(true), Some(Vlc)), (Vlc, Some(Vlc)));
+        assert_eq!(
+            choose_source(true, true, Some(true), Some(Vlc)),
+            (Vlc, Some(Vlc))
+        );
         // paused system pinned although VLC plays
-        assert_eq!(choose_source(true, false, Some(true), Some(System)), (System, Some(System)));
+        assert_eq!(
+            choose_source(true, false, Some(true), Some(System)),
+            (System, Some(System))
+        );
         // pinned VLC quits: automatic rule again, pin dropped
         assert_eq!(choose_source(true, true, None, Some(Vlc)), (System, None));
         // pinned system session closes: VLC shows, pin dropped
-        assert_eq!(choose_source(false, false, Some(true), Some(System)), (Vlc, None));
+        assert_eq!(
+            choose_source(false, false, Some(true), Some(System)),
+            (Vlc, None)
+        );
     }
 
     #[test]
@@ -434,10 +501,19 @@ mod tests {
     #[test]
     fn mouse_is_ignored_off_the_pill_and_everywhere_in_click_through() {
         assert!(ignore_mouse(false, false, false));
-        assert!(!ignore_mouse(false, false, true), "normal mode: the pill takes clicks");
-        assert!(ignore_mouse(true, false, true), "click-through: even over the pill");
+        assert!(
+            !ignore_mouse(false, false, true),
+            "normal mode: the pill takes clicks"
+        );
+        assert!(
+            ignore_mouse(true, false, true),
+            "click-through: even over the pill"
+        );
         assert!(ignore_mouse(true, false, false));
-        assert!(!ignore_mouse(true, true, true), "an open setup panel takes the mouse");
+        assert!(
+            !ignore_mouse(true, true, true),
+            "an open setup panel takes the mouse"
+        );
         assert!(ignore_mouse(true, true, false));
     }
 }

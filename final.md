@@ -1,4 +1,4 @@
-# Lemma: current state (v0.33)
+# Lemma: current state (v0.34)
 
 Windows "dynamic island" media overlay. Tauri 2 (Rust + WebView2), React 19 + TypeScript + Vite + Motion.
 Repo: github.com/berkahyanz17/Lemma. CI publishes a release on every push to `main` (version = `VERSION` + run number).
@@ -7,6 +7,7 @@ Repo: github.com/berkahyanz17/Lemma. CI publishes a release on every push to `ma
 
 - Name VLC files (v0.26): Symphonia decode + rusty-chromaprint fingerprint, AcoustID lookup, saved in names.json, tray row and auto pass for untagged files.
 - Other players (v0.25): one small island per extra playing media session (`MediaState.others`), click = `media_focus`, up to 3.
+- Sleep timer + flower cover (v0.34): `sleep/` (`plan.rs` pure, `sleeprun.rs` thread + glue, `volume.rs` Windows master volume via IAudioEndpointVolume), `Action::Sleep` Ctrl+Alt+Z, event `sleep://left`, `Cmd::SetVolume` for VLC; `lib/flower.ts` (pure, six flowers x six moods, deterministic) used by `hooks/useArt.ts` when there is no cover but there are lyrics.
 - Look island + tray trim + web shuffle/repeat (v0.33): `islands/LookIsland.tsx` (id `look`, config key still `queueIsland`) with theme dots, chips (`look_set(key, value)` native command keeps the tray check marks in step), layout/arrange/monitor via `action_run`, and the games row; tray lost every row that has an island button and a hotkey; `MediaState.canShuffle/canRepeat` (VLC always, GSMTC from `PlaybackControls`), `Cmd::Shuffle/Repeat` now work on Windows sessions (`TryChangeShuffleActiveAsync`, `TryChangeAutoRepeatModeAsync`; windows feature `Media`).
 - Tools island (v0.32): the Identify island is now `components/ToolsPanel.tsx` (icon buttons in three rows plus a caption line with the hovered button's name and hotkey); small version (190x62) when another island has the centre, click brings it. New commands `action_run(key)` (any hotkey action) and `tools_run(id)` (name-file, save-now, update); VLC Stop (`Cmd::Stop`, `Action::Stop` Ctrl+Alt+X, tray row only).
 - Mini games (v0.31): Games island (replaces the Up next island; `queueIsland` key kept) with Lemonash, Flymon, Mack, Zest (`lib/games/*`, `components/GameHost.tsx`, `islands/GamesIsland.tsx`); `Lemma.tsx` split into `lib/mode.ts`, `hooks/{useHover,useFlash,useSetupPanel,useVolumeUi}.ts`, `components/{Layer,Expanded}.tsx`, `components/islands/*`; `run_action` emits `lemma://hotkey` "any" (pauses a game).

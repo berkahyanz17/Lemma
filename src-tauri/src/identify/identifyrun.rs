@@ -53,7 +53,14 @@ pub struct Found {
 
 impl Default for State {
     fn default() -> Self {
-        Self { phase: "idle", auto: false, message: String::new(), found: None, prompt: false, listen_secs: LISTEN_SECS }
+        Self {
+            phase: "idle",
+            auto: false,
+            message: String::new(),
+            found: None,
+            prompt: false,
+            listen_secs: LISTEN_SECS,
+        }
     }
 }
 
@@ -62,7 +69,10 @@ static STATE: Mutex<Option<State>> = Mutex::new(None);
 static LAST: Mutex<Option<Named>> = Mutex::new(None);
 
 fn current() -> State {
-    STATE.lock().map(|s| s.clone().unwrap_or_default()).unwrap_or_default()
+    STATE
+        .lock()
+        .map(|s| s.clone().unwrap_or_default())
+        .unwrap_or_default()
 }
 
 fn set(app: &AppHandle, change: impl FnOnce(&mut State)) {
@@ -101,11 +111,18 @@ fn wait(gen: u64, d: Duration) -> bool {
 /// After `after`, go back to idle unless something newer started.
 fn idle_later(app: &AppHandle, gen: u64, after: Duration) {
     let app = app.clone();
-    let _ = std::thread::Builder::new().name("identify-idle".into()).spawn(move || {
-        if wait(gen, after) {
-            set(&app, |s| *s = State { auto: s.auto, ..State::default() });
-        }
-    });
+    let _ = std::thread::Builder::new()
+        .name("identify-idle".into())
+        .spawn(move || {
+            if wait(gen, after) {
+                set(&app, |s| {
+                    *s = State {
+                        auto: s.auto,
+                        ..State::default()
+                    }
+                });
+            }
+        });
 }
 
 #[cfg(windows)]
@@ -164,7 +181,14 @@ fn once(app: &AppHandle, gen: u64) -> Outcome {
         });
         return Outcome::Silent;
     }
-    let tag = format!("{} at {pos_s}s of {length_s}s", if player.is_empty() { "unknown player" } else { &player });
+    let tag = format!(
+        "{} at {pos_s}s of {length_s}s",
+        if player.is_empty() {
+            "unknown player"
+        } else {
+            &player
+        }
+    );
     if media.snapshot().0 != track {
         log(&format!("{tag}: the song changed while listening"));
         set(app, |s| {
@@ -197,10 +221,18 @@ fn once(app: &AppHandle, gen: u64) -> Outcome {
     };
     match acoustid::lookup_detail(acoustid::ENDPOINT, &key, length_s, &print) {
         Ok((Some(m), score)) => {
-            log(&format!("{tag}: match {} - {} (score {score:.2})", m.artist, m.title));
+            log(&format!(
+                "{tag}: match {} - {} (score {score:.2})",
+                m.artist, m.title
+            ));
             let cfg = app.state::<Settings>().get();
             let can_save = crate::library::downloaded_dir(cfg.library_root.as_deref()).is_some();
-            let found = Found { title: m.title.clone(), artist: m.artist.clone(), album: m.album.clone(), art: None };
+            let found = Found {
+                title: m.title.clone(),
+                artist: m.artist.clone(),
+                album: m.album.clone(),
+                art: None,
+            };
             crate::library::batchrun::tooltip(app, &format!("Lemma: {} - {}", m.artist, m.title));
             if let Ok(mut last) = LAST.lock() {
                 *last = Some(m);
@@ -276,7 +308,12 @@ fn run(app: AppHandle, gen: u64, auto: bool) {
                 if !wait(gen, shown) {
                     return;
                 }
-                set(&app, |s| *s = State { auto: true, ..State::default() });
+                set(&app, |s| {
+                    *s = State {
+                        auto: true,
+                        ..State::default()
+                    }
+                });
                 if !wait(gen, wait_for.saturating_sub(shown)) {
                     return;
                 }
@@ -292,14 +329,25 @@ pub fn start(app: &AppHandle, auto: bool) {
     }
     crate::shell::overlay::wake(app);
     let gen = GEN.fetch_add(1, Ordering::SeqCst) + 1;
-    set(app, |s| *s = State { auto, ..State::default() });
-    let app = app.clone();
-    let _ = std::thread::Builder::new().name("identify".into()).spawn(move || {
-        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(app.clone(), gen, auto))).is_err() {
-            log("identify panicked; see crash.log");
-            set(&app, |s| *s = State::default());
+    set(app, |s| {
+        *s = State {
+            auto,
+            ..State::default()
         }
     });
+    let app = app.clone();
+    let _ = std::thread::Builder::new()
+        .name("identify".into())
+        .spawn(move || {
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                run(app.clone(), gen, auto)
+            }))
+            .is_err()
+            {
+                log("identify panicked; see crash.log");
+                set(&app, |s| *s = State::default());
+            }
+        });
 }
 
 #[tauri::command]
@@ -329,22 +377,32 @@ pub fn key_saved(app: &AppHandle) {
 /// "Download?" answered yes: save the matched song with yt-dlp (like the Save songs toggle, but asked for).
 #[tauri::command]
 pub fn identify_download(app: AppHandle) {
-    let Some(m) = LAST.lock().ok().and_then(|l| l.clone()) else { return };
+    let Some(m) = LAST.lock().ok().and_then(|l| l.clone()) else {
+        return;
+    };
     set(&app, |s| {
         s.prompt = false;
         s.message = "Saving...".into();
     });
     let gen = GEN.load(Ordering::SeqCst);
     idle_later(&app, gen, Duration::from_secs(3));
-    let song = Song { title: m.title, artist: m.artist, duration_s: 0, album: m.album, cover: None };
-    let _ = std::thread::Builder::new().name("identify-save".into()).spawn(move || {
-        let note = |msg: String| {
-            if let Some(dir) = crate::shell::paths::app_dir() {
-                append_log(&dir.join("downloads.log"), &msg);
-            }
-        };
-        crate::download::downloadrun::save_song(&app, &song, &note);
-    });
+    let song = Song {
+        title: m.title,
+        artist: m.artist,
+        duration_s: 0,
+        album: m.album,
+        cover: None,
+    };
+    let _ = std::thread::Builder::new()
+        .name("identify-save".into())
+        .spawn(move || {
+            let note = |msg: String| {
+                if let Some(dir) = crate::shell::paths::app_dir() {
+                    append_log(&dir.join("downloads.log"), &msg);
+                }
+            };
+            crate::download::downloadrun::save_song(&app, &song, &note);
+        });
 }
 
 /// "Download?" answered no (or the island was closed).

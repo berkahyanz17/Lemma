@@ -11,6 +11,7 @@ mod library;
 mod lyrics;
 mod media;
 mod shell;
+mod sleep;
 mod update;
 mod viz;
 
@@ -26,6 +27,7 @@ pub fn run() {
             app.manage(shell::settings::Settings::load());
             media::start(app.handle());
             viz::vizrun::start(app.handle());
+            sleep::sleeprun::start(app.handle());
             shell::overlay::setup(app)?;
             // After the tray exists: hotkeys use its items.
             #[cfg(windows)]

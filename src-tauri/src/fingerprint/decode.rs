@@ -29,7 +29,12 @@ pub fn decode(path: &Path, max_seconds: u32) -> Result<Decoded, String> {
     }
     let stream = MediaSourceStream::new(Box::new(file), Default::default());
     let probed = symphonia::default::get_probe()
-        .format(&hint, stream, &FormatOptions::default(), &MetadataOptions::default())
+        .format(
+            &hint,
+            stream,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
         .map_err(|e| format!("not a format Lemma can read: {e}"))?;
     let mut format = probed.format;
     let track = format
@@ -48,7 +53,10 @@ pub fn decode(path: &Path, max_seconds: u32) -> Result<Decoded, String> {
     };
 
     let mut samples: Vec<i16> = Vec::new();
-    let (mut rate, mut channels) = (params.sample_rate.unwrap_or(0), params.channels.map_or(0, |c| c.count() as u32));
+    let (mut rate, mut channels) = (
+        params.sample_rate.unwrap_or(0),
+        params.channels.map_or(0, |c| c.count() as u32),
+    );
     let mut buf: Option<SampleBuffer<i16>> = None;
     loop {
         let packet = match format.next_packet() {
@@ -64,7 +72,8 @@ pub fn decode(path: &Path, max_seconds: u32) -> Result<Decoded, String> {
                 let spec = *audio.spec();
                 rate = spec.rate;
                 channels = spec.channels.count() as u32;
-                let b = buf.get_or_insert_with(|| SampleBuffer::<i16>::new(audio.capacity() as u64, spec));
+                let b = buf
+                    .get_or_insert_with(|| SampleBuffer::<i16>::new(audio.capacity() as u64, spec));
                 b.copy_interleaved_ref(audio);
                 samples.extend_from_slice(b.samples());
             }
@@ -72,14 +81,23 @@ pub fn decode(path: &Path, max_seconds: u32) -> Result<Decoded, String> {
             Err(Error::DecodeError(_)) => continue,
             Err(_) => break,
         }
-        if rate > 0 && channels > 0 && samples.len() as u64 >= u64::from(rate) * u64::from(channels) * u64::from(max_seconds) {
+        if rate > 0
+            && channels > 0
+            && samples.len() as u64
+                >= u64::from(rate) * u64::from(channels) * u64::from(max_seconds)
+        {
             break;
         }
     }
     if rate == 0 || channels == 0 || samples.is_empty() {
         return Err("no audio could be decoded".into());
     }
-    Ok(Decoded { samples, sample_rate: rate, channels, duration_s })
+    Ok(Decoded {
+        samples,
+        sample_rate: rate,
+        channels,
+        duration_s,
+    })
 }
 
 #[cfg(test)]
@@ -93,7 +111,8 @@ mod tests {
         for i in 0..n {
             let t = i as f64 / f64::from(rate);
             let f = 220.0 + 180.0 * (t * 0.7).sin() + 90.0 * ((t * 3.0).floor() % 5.0);
-            let v = ((t * f * std::f64::consts::TAU).sin() * 9000.0 + (t * 1.3 * f * std::f64::consts::TAU).sin() * 4000.0) as i16;
+            let v = ((t * f * std::f64::consts::TAU).sin() * 9000.0
+                + (t * 1.3 * f * std::f64::consts::TAU).sin() * 4000.0) as i16;
             pcm.extend_from_slice(&v.to_le_bytes());
             pcm.extend_from_slice(&v.to_le_bytes());
         }
@@ -140,7 +159,12 @@ mod tests {
 
     #[test]
     fn rubbish_and_missing_files_are_errors_not_panics() {
-        let p = tmp("c.mp3", b"this is not audio at all, just words, repeated. ".repeat(50).as_slice());
+        let p = tmp(
+            "c.mp3",
+            b"this is not audio at all, just words, repeated. "
+                .repeat(50)
+                .as_slice(),
+        );
         assert!(decode(&p, 10).is_err());
         assert!(decode(std::path::Path::new("/no/such/file.mp3"), 10).is_err());
         let _ = std::fs::remove_file(p);
@@ -156,19 +180,34 @@ mod tests {
         let b = decode(&tmp("e.wav", &wav(15, 44100)), 120).unwrap();
         let f3 = crate::fingerprint::fingerprint(&b.samples, b.sample_rate, b.channels).unwrap();
         assert!(!f3.is_empty());
-        assert!(crate::fingerprint::fingerprint(&[0i16; 100], 44100, 2).is_err(), "too short");
+        assert!(
+            crate::fingerprint::fingerprint(&[0i16; 100], 44100, 2).is_err(),
+            "too short"
+        );
     }
 
     /// Real files made with ffmpeg (set LEMMA_TEST_AUDIO to the folder holding t.mp3, t.m4a, t.flac,
     /// t.ogg); skipped when it isn't set, so the suite still runs anywhere.
     #[test]
     fn real_mp3_m4a_flac_and_ogg_decode() {
-        let Ok(dir) = std::env::var("LEMMA_TEST_AUDIO") else { return };
+        let Ok(dir) = std::env::var("LEMMA_TEST_AUDIO") else {
+            return;
+        };
         for name in ["t.mp3", "t.m4a", "t.flac", "t.ogg"] {
-            let d = decode(&std::path::Path::new(&dir).join(name), 120).unwrap_or_else(|e| panic!("{name}: {e}"));
-            assert!(d.samples.len() as u32 > d.sample_rate * d.channels * 10, "{name}: {} samples", d.samples.len());
-            assert!((14..=16).contains(&d.duration_s), "{name}: duration {}", d.duration_s);
-            crate::fingerprint::fingerprint(&d.samples, d.sample_rate, d.channels).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let d = decode(&std::path::Path::new(&dir).join(name), 120)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(
+                d.samples.len() as u32 > d.sample_rate * d.channels * 10,
+                "{name}: {} samples",
+                d.samples.len()
+            );
+            assert!(
+                (14..=16).contains(&d.duration_s),
+                "{name}: duration {}",
+                d.duration_s
+            );
+            crate::fingerprint::fingerprint(&d.samples, d.sample_rate, d.channels)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
         }
     }
 }

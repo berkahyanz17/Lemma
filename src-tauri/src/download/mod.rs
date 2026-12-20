@@ -67,7 +67,9 @@ mod tests {
     const POLL: Duration = Duration::from_millis(400);
 
     fn run(t: &mut Trigger, key: &str, playing: bool, secs: u64) -> usize {
-        (0..secs * 1000 / 400).filter(|_| t.tick(key, true, playing, POLL)).count()
+        (0..secs * 1000 / 400)
+            .filter(|_| t.tick(key, true, playing, POLL))
+            .count()
     }
 
     #[test]
@@ -82,7 +84,11 @@ mod tests {
     fn skipping_and_pausing_do_not_count() {
         let mut t = Trigger::default();
         assert_eq!(run(&mut t, "a", true, 15), 0);
-        assert_eq!(run(&mut t, "b", true, 15), 0, "a new track starts from zero");
+        assert_eq!(
+            run(&mut t, "b", true, 15),
+            0,
+            "a new track starts from zero"
+        );
         assert_eq!(run(&mut t, "b", false, 60), 0, "paused time doesn't count");
         assert_eq!(run(&mut t, "b", true, 6), 1);
     }

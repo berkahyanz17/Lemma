@@ -43,7 +43,9 @@ pub fn validate_root(text: &str) -> Result<PathBuf, String> {
     if !p.is_absolute() {
         return Err("Use the full path of a folder, for example E:\\Music.".into());
     }
-    if p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(DIR_NAME)) {
+    if p.file_name()
+        .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(DIR_NAME))
+    {
         if let Some(parent) = p.parent() {
             p = parent.to_path_buf();
         }
@@ -59,7 +61,10 @@ pub fn validate_root(text: &str) -> Result<PathBuf, String> {
 /// quietly making a new tree somewhere unexpected.
 pub fn ensure(root: &Path) -> io::Result<Dirs> {
     if !root.is_dir() {
-        return Err(io::Error::new(io::ErrorKind::NotFound, "the library folder isn't there"));
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "the library folder isn't there",
+        ));
     }
     let base = root.join(DIR_NAME);
     let dirs = Dirs {
@@ -101,7 +106,10 @@ mod tests {
     fn downloaded_sits_next_to_lemmabase() {
         let root = scratch("dl");
         assert_eq!(downloaded_dir(Some(&root)), Some(root.join("Downloaded")));
-        assert!(!root.join("Downloaded").exists(), "only a download creates it");
+        assert!(
+            !root.join("Downloaded").exists(),
+            "only a download creates it"
+        );
         assert_eq!(downloaded_dir(Some(&root.join("gone"))), None);
         assert_eq!(downloaded_dir(None), None);
     }
@@ -122,7 +130,10 @@ mod tests {
         assert_eq!(validate_root(&text).unwrap(), root);
         assert!(validate_root("").is_err());
         assert!(validate_root("   ").is_err());
-        assert!(validate_root("Music").is_err(), "relative paths are refused");
+        assert!(
+            validate_root("Music").is_err(),
+            "relative paths are refused"
+        );
         assert!(validate_root(&root.join("nope").display().to_string()).is_err());
     }
 

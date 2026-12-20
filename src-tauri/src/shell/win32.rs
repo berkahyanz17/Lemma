@@ -3,13 +3,13 @@
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    RegisterHotKey, SendInput, HOT_KEY_MODIFIERS, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
-    MOD_NOREPEAT, VIRTUAL_KEY, VK_VOLUME_DOWN, VK_VOLUME_UP,
+    RegisterHotKey, SendInput, HOT_KEY_MODIFIERS, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
+    KEYEVENTF_KEYUP, MOD_NOREPEAT, VIRTUAL_KEY, VK_VOLUME_DOWN, VK_VOLUME_UP,
 };
 use windows::Win32::UI::Shell::SHQueryUserNotificationState;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetMessageW, GetWindowLongPtrW, GetWindowRect, SetWindowLongPtrW, GWL_EXSTYLE, MSG,
-    WM_HOTKEY, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    GetCursorPos, GetMessageW, GetWindowLongPtrW, GetWindowRect, SetWindowLongPtrW, GWL_EXSTYLE,
+    MSG, WM_HOTKEY, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 /// Cursor position relative to the window's top-left corner, in logical px.
@@ -67,7 +67,11 @@ pub fn fullscreen_app_running() -> bool {
 /// Press the system volume keys `steps` times (positive = up, negative = down; at most 5 per call).
 /// Windows applies its own step (2%) and shows its usual volume popup, same as a keyboard's volume keys.
 pub fn volume_keys(steps: i32) {
-    let key = VIRTUAL_KEY(if steps > 0 { VK_VOLUME_UP.0 } else { VK_VOLUME_DOWN.0 });
+    let key = VIRTUAL_KEY(if steps > 0 {
+        VK_VOLUME_UP.0
+    } else {
+        VK_VOLUME_DOWN.0
+    });
     let one = |flags| INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
@@ -93,7 +97,8 @@ pub fn volume_keys(steps: i32) {
 /// Register a global hotkey for the calling thread (its messages arrive in this thread's queue,
 /// so the same thread must run `next_hotkey`). `mods` are `hotkeys::MOD_*` bits.
 pub fn register_hotkey(id: i32, mods: u32, vk: u32) -> Result<(), String> {
-    unsafe { RegisterHotKey(None, id, HOT_KEY_MODIFIERS(mods) | MOD_NOREPEAT, vk) }.map_err(|e| e.to_string())
+    unsafe { RegisterHotKey(None, id, HOT_KEY_MODIFIERS(mods) | MOD_NOREPEAT, vk) }
+        .map_err(|e| e.to_string())
 }
 
 /// Block until one of this thread's hotkeys is pressed; returns its id. `None` when the message

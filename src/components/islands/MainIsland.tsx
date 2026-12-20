@@ -8,6 +8,7 @@ import { LibrarySetup } from "../LibrarySetup";
 import { VlcSetup } from "../VlcSetup";
 import { SIZE, type Mode } from "../../lib/layout";
 import { LEMON } from "../../lib/web";
+import { sleepLabel } from "../../hooks/useSleep";
 import type { Flash } from "../../hooks/useFlash";
 import { MESSAGE_MS } from "../../hooks/useFlash";
 import type { MediaApi } from "../../hooks/useMedia";
@@ -33,6 +34,8 @@ export interface MainIslandProps {
   art: string | null;
   settings: Settings;
   clock: string;
+  /** Seconds left on the sleep timer (null = off). */
+  sleepLeft: number | null;
   lyric: LyricView;
   flash: Flash | null;
   setFlash: (f: Flash) => void;
@@ -46,7 +49,7 @@ export interface MainIslandProps {
 }
 
 /** The main island: the player on show, in all its views (small, peek, open, lyrics, message, forms). */
-export function MainIsland({ look, mode, media, art, settings, clock, lyric, flash, setFlash, setup, vlcLink, toggles, volume, setOver, onBring }: MainIslandProps) {
+export function MainIsland({ look, mode, media, art, settings, clock, sleepLeft, lyric, flash, setFlash, setup, vlcLink, toggles, volume, setOver, onBring }: MainIslandProps) {
   const { state, toggle, next, prev, seek } = media;
   const controls = { toggle, next, prev, seek };
   // Click-through: the small island stays on as a quiet ornament (lemon, time, bars that rest when nothing plays).
@@ -92,7 +95,12 @@ export function MainIsland({ look, mode, media, art, settings, clock, lyric, fla
       <Layer show={mode === "compact"} w={SIZE.compact.w} h={SIZE.compact.h}>
         <div className="row compact">
           <Art src={ornament ? LEMON : art} size={24} radius={8} />
-          {settings.clock && <span className="clock">{clock}</span>}
+          {(settings.clock || sleepLeft !== null) && (
+            <span className="clock">
+              {settings.clock && clock}
+              {sleepLeft !== null && <span className="zchip">z {sleepLabel(sleepLeft)}</span>}
+            </span>
+          )}
           {status}
         </div>
       </Layer>

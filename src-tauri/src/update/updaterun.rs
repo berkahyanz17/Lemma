@@ -41,7 +41,10 @@ fn say(app: &AppHandle, title: &str, detail: &str) {
 fn check(app: &AppHandle, item: &MenuItem<Wry>, manual: bool) {
     let repo = updater::repo_or_default(app.state::<Settings>().get().update_repo.as_deref());
     let current = env!("CARGO_PKG_VERSION");
-    note(&format!("{} check of {repo} (running {current})", if manual { "manual" } else { "background" }));
+    note(&format!(
+        "{} check of {repo} (running {current})",
+        if manual { "manual" } else { "background" }
+    ));
     let result = Updater::new(updater::API, updater::WEB).latest(&repo);
     let verdict = updater::verdict(result, current);
     note(&verdict.log_line(&repo, current));
@@ -73,19 +76,23 @@ pub fn start(app: &AppHandle, item: MenuItem<Wry>) {
         *slot = Some(item.clone());
     }
     let app = app.clone();
-    let _ = std::thread::Builder::new().name("update".into()).spawn(move || {
-        std::thread::sleep(FIRST_CHECK_AFTER);
-        loop {
-            if !BUSY.swap(true, Ordering::SeqCst) {
-                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check(&app, &item, false)));
-                if outcome.is_err() {
-                    note("check panicked; see crash.log");
+    let _ = std::thread::Builder::new()
+        .name("update".into())
+        .spawn(move || {
+            std::thread::sleep(FIRST_CHECK_AFTER);
+            loop {
+                if !BUSY.swap(true, Ordering::SeqCst) {
+                    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        check(&app, &item, false)
+                    }));
+                    if outcome.is_err() {
+                        note("check panicked; see crash.log");
+                    }
+                    BUSY.store(false, Ordering::SeqCst);
                 }
-                BUSY.store(false, Ordering::SeqCst);
+                std::thread::sleep(CHECK_EVERY);
             }
-            std::thread::sleep(CHECK_EVERY);
-        }
-    });
+        });
 }
 
 /// The Tools island's button: the same as clicking the tray item.
@@ -143,7 +150,11 @@ fn install(app: &AppHandle, item: &MenuItem<Wry>, release: &Release) {
                 Err(e) => {
                     note(&format!("couldn't start the installer: {e}"));
                     let _ = item.set_text(restore);
-                    say(app, "Couldn't start the installer", &format!("Run {}", dest.display()));
+                    say(
+                        app,
+                        "Couldn't start the installer",
+                        &format!("Run {}", dest.display()),
+                    );
                 }
             }
         }

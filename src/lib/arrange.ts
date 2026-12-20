@@ -54,6 +54,32 @@ export function place(layout: Layout, boxes: Box[]): Place[] {
     if (idx.length === 0) continue;
     const fan = layout === "fan";
     const limit = side === 1 ? W - EDGE : EDGE;
+    if (!fan) {
+      // A row that is full wraps: the next island goes under the first one of this side, so none covers another.
+      const gap = GAP[layout];
+      const rowY = (i: number) => (layout === "row" ? Math.max(TOP, TOP + (big.h - boxes[i].h) / 2) : layout === "staggered" ? TOP + 34 : TOP);
+      const firstX = (b: Box) => (side === 1 ? bigX + big.w + gap : bigX - gap - b.w);
+      let cursor = side === 1 ? bigX + big.w + gap : bigX - gap;
+      let y = rowY(idx[0]);
+      let rowBottom = y;
+      let used = 0; // islands in the current row
+      for (const i of idx) {
+        const b = boxes[i];
+        let x = side === 1 ? cursor : cursor - b.w;
+        const outside = side === 1 ? x + b.w > limit : x < limit;
+        if (outside && used > 0) {
+          y = rowBottom + 8;
+          x = firstX(b);
+          cursor = side === 1 ? x : x + b.w;
+          used = 0;
+        }
+        out[i] = { x, y, scale: 1, rotate: 0, z: 20 - i, opacity: 1 };
+        cursor = side === 1 ? x + b.w + gap : x - gap;
+        rowBottom = used === 0 ? y + b.h : Math.max(rowBottom, y + b.h);
+        used++;
+      }
+      continue;
+    }
     // x of each island on this side for a squeeze factor f (1 = full spacing); outer ones overlap when f < 1.
     const xs = (f: number) => {
       let shift = 0; // how far further out than the first island on this side
@@ -72,22 +98,18 @@ export function place(layout: Layout, boxes: Box[]): Place[] {
     while (f > 0 && !fits(f)) f = Math.max(0, f - 0.05);
     const placed = xs(f);
     for (const [k, i] of idx.entries()) {
-      const b = boxes[i];
       const placeX = placed[k];
       let y = TOP;
       let scale = 1;
       let rotate = 0;
       let z = 20 - i;
       let opacity = 1;
-      if (layout === "row") y = Math.max(TOP, TOP + (big.h - b.h) / 2);
-      if (layout === "staggered") y = TOP + 34;
-      if (layout === "fan") {
-        y = TOP + 14;
-        scale = 0.92;
-        rotate = side * 7;
-        z = 10 - i;
-        opacity = 0.9;
-      }
+      // Only the fan is left here (the other layouts wrap above): small ones tucked behind and tilted.
+      y = TOP + 14;
+      scale = 0.92;
+      rotate = side * 7;
+      z = 10 - i;
+      opacity = 0.9;
       out[i] = { x: placeX, y, scale, rotate, z, opacity };
     }
   }

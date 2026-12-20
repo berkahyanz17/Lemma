@@ -44,7 +44,8 @@ pub fn path(root: Option<&Path>, app_dir: Option<&Path>) -> Option<PathBuf> {
 fn read_all(path: &Path) -> Result<BTreeMap<String, Pick>, String> {
     match fs::read_to_string(path) {
         Ok(text) if text.trim().is_empty() => Ok(BTreeMap::new()),
-        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{} is damaged ({e}); left untouched", path.display())),
+        Ok(text) => serde_json::from_str(&text)
+            .map_err(|e| format!("{} is damaged ({e}); left untouched", path.display())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
         Err(e) => Err(format!("can't read {}: {e}", path.display())),
     }
@@ -52,7 +53,10 @@ fn read_all(path: &Path) -> Result<BTreeMap<String, Pick>, String> {
 
 /// The pick for a track, if there is one. A missing or unreadable file means "no pick".
 pub fn get(path: &Path, key: &str) -> Option<Pick> {
-    read_all(path).ok()?.remove(key).filter(|p| !p.title.trim().is_empty())
+    read_all(path)
+        .ok()?
+        .remove(key)
+        .filter(|p| !p.title.trim().is_empty())
 }
 
 /// Save a pick, or with `None` forget it (back to automatic matching). The file is replaced
@@ -91,7 +95,12 @@ mod tests {
     }
 
     fn pick(title: &str) -> Pick {
-        Pick { title: title.into(), artist: "Band".into(), album: "LP".into(), duration_s: 200 }
+        Pick {
+            title: title.into(),
+            artist: "Band".into(),
+            album: "LP".into(),
+            duration_s: 200,
+        }
     }
 
     #[test]
@@ -99,8 +108,14 @@ mod tests {
         let a = key_for(Some(Path::new("E:\\Music\\My Song.mp3")), "x", "y");
         let b = key_for(Some(Path::new("e:/music/my song.MP3")), "other", "tags");
         assert_eq!(a, b, "same file, whatever the tags and the slashes say");
-        assert_ne!(a, key_for(Some(Path::new("E:\\Music\\Other.mp3")), "x", "y"));
-        assert_eq!(key_for(None, "Halo", "Beyoncé"), key_for(None, " halo ", "BEYONCÉ"));
+        assert_ne!(
+            a,
+            key_for(Some(Path::new("E:\\Music\\Other.mp3")), "x", "y")
+        );
+        assert_eq!(
+            key_for(None, "Halo", "Beyoncé"),
+            key_for(None, " halo ", "BEYONCÉ")
+        );
         assert_ne!(key_for(None, "Halo", "A"), key_for(None, "Halo", "B"));
     }
 
@@ -126,7 +141,9 @@ mod tests {
         let file = d.join("picks.json");
         fs::write(&file, "{ not json").unwrap();
         assert_eq!(get(&file, "k"), None);
-        assert!(set(&file, "k", Some(&pick("Song"))).unwrap_err().contains("damaged"));
+        assert!(set(&file, "k", Some(&pick("Song")))
+            .unwrap_err()
+            .contains("damaged"));
         assert_eq!(fs::read_to_string(&file).unwrap(), "{ not json");
     }
 
@@ -142,8 +159,14 @@ mod tests {
     fn the_library_is_preferred_and_an_unplugged_one_falls_back() {
         let d = scratch("where");
         let app = d.join("app");
-        assert_eq!(path(Some(&d), Some(&app)), Some(d.join("Lemmabase").join("picks.json")));
-        assert_eq!(path(Some(&d.join("gone")), Some(&app)), Some(app.join("picks.json")));
+        assert_eq!(
+            path(Some(&d), Some(&app)),
+            Some(d.join("Lemmabase").join("picks.json"))
+        );
+        assert_eq!(
+            path(Some(&d.join("gone")), Some(&app)),
+            Some(app.join("picks.json"))
+        );
         assert_eq!(path(None, Some(&app)), Some(app.join("picks.json")));
         assert_eq!(path(None, None), None);
     }

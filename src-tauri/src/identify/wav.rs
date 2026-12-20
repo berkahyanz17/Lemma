@@ -19,7 +19,10 @@ pub fn level(samples: &[f32]) -> f32 {
 
 /// 16-bit samples for the fingerprinter (it resamples and mixes down itself).
 pub fn to_i16(samples: &[f32]) -> Vec<i16> {
-    samples.iter().map(|s| (s.clamp(-1.0, 1.0) * 32767.0).round() as i16).collect()
+    samples
+        .iter()
+        .map(|s| (s.clamp(-1.0, 1.0) * 32767.0).round() as i16)
+        .collect()
 }
 
 #[cfg(test)]
@@ -46,7 +49,10 @@ mod tests {
 
     #[test]
     fn float_samples_become_16_bit_and_are_clamped() {
-        assert_eq!(to_i16(&[0.0, 1.0, -1.0, 2.0, -2.0, 0.5]), vec![0, 32767, -32767, 32767, -32767, 16384]);
+        assert_eq!(
+            to_i16(&[0.0, 1.0, -1.0, 2.0, -2.0, 0.5]),
+            vec![0, 32767, -32767, 32767, -32767, 16384]
+        );
         assert!(to_i16(&[]).is_empty());
     }
 }

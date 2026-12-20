@@ -90,15 +90,27 @@ impl Queue {
     /// background lookup.
     pub fn next(&mut self, now: Instant) -> Option<Task> {
         if let Some(query) = self.show.take() {
-            return Some(Task { query, attempt: 0, show: true });
+            return Some(Task {
+                query,
+                attempt: 0,
+                show: true,
+            });
         }
         if self.retry.as_ref().is_some_and(|(_, _, due)| *due <= now) {
             let (query, attempt, _) = self.retry.take()?;
-            return Some(Task { query, attempt, show: true });
+            return Some(Task {
+                query,
+                attempt,
+                show: true,
+            });
         }
         if self.warm_ready(now) {
             let query = self.warm.pop_front()?;
-            return Some(Task { query, attempt: 0, show: false });
+            return Some(Task {
+                query,
+                attempt: 0,
+                show: false,
+            });
         }
         None
     }
@@ -198,7 +210,10 @@ mod tests {
         s.push(Msg::Show(q("c")));
         s.push(Msg::Warm(q("c")));
         assert_eq!(s.next(t).unwrap().query.key, "c");
-        assert!(s.next(t).is_none(), "warming the track on screen does nothing");
+        assert!(
+            s.next(t).is_none(),
+            "warming the track on screen does nothing"
+        );
     }
 
     #[test]
@@ -219,7 +234,10 @@ mod tests {
                 Wait::Idle => break,
                 Wait::Now => panic!("a retry can't be due immediately"),
             }
-            assert!(s.next(now - Duration::from_millis(1)).is_none(), "not before it is due");
+            assert!(
+                s.next(now - Duration::from_millis(1)).is_none(),
+                "not before it is due"
+            );
             task = s.next(now).unwrap();
             assert!(task.show);
         }

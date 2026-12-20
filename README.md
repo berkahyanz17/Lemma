@@ -372,6 +372,7 @@ Global, so they work whichever app has focus. All use Ctrl+Alt:
 | Ctrl+Alt+O | Repeat: off, playlist, this song (VLC) |
 | Ctrl+Alt+V | Full-screen lyrics on / off |
 | Ctrl+Alt+X | Stop playback (VLC only; the track goes back to its start) |
+| Ctrl+Alt+Z | Sleep timer: off, 15, 30, 45, 60, 90 minutes, off... |
 | Ctrl+Alt+= | Volume up (VLC: 5% of VLC's own volume; other players: Windows volume) |
 | Ctrl+Alt+- | Volume down (same) |
 | Ctrl+Alt+Q | Quit Lemma: press twice. The first press shows "Quit Lemma?" on the island, a second press within 3 s quits |
@@ -422,7 +423,13 @@ Appearance > **Look island** or **Ctrl+Alt+I** turns it off (`"queueIsland": fal
 the Games island of Update 31, which replaced the Up next island of Update 23; the "Up next:" line on the main island (VLC) stays. A click on a small island brings it to the centre; **Ctrl+Alt+N** (tray: Arrange islands) swaps the
 centre one with the other (three islands: centre trades with the left, then the right one, six presses for all six orders; more than
 three rotate by one). With a single island Ctrl+Alt+N moves it Centre / Left / Right. The order is remembered.
-Layouts: Row (islands centred on one line), Staggered V (small ones lower), Fan (small ones tucked behind, tilted).
+With more islands than fit in a row beside the main one (up to five in all), the extra ones wrap into a second row under the first small island of that side, so none covers another (the Fan layout still tucks them behind on purpose). Layouts: Row (islands centred on one line), Staggered V (small ones lower), Fan (small ones tucked behind, tilted).
+
+## Sleep timer and generated covers (Update 34)
+
+**Sleep timer.** Ctrl+Alt+Z (or the moon button in the Tools island) cycles off, 15, 30, 45, 60, 90 minutes. The time left shows as a small "z 23m" chip beside the clock in the small island and in the Tools caption. In the last 30 seconds the volume fades to zero (VLC: its own volume; any other player: the Windows master volume), then the player is paused and the island says "Sleep timer: paused"; a second later the volume is put back so the next play is not silent. It is also put back when you change or cancel the timer, when Lemma quits, and at the next start if Lemma crashed mid-fade (the old volume is kept in `sleep-volume.txt` while a fade runs). The timer lives in memory only and keeps running if you pause by hand. If Windows will not tell Lemma the volume, the fade is skipped and the music is still paused.
+
+**Generated cover.** A song that has lyrics but no cover (no art from the player, none found) gets a flower drawn locally (`lib/flower.ts`) instead of the lemon: rose, sunflower, lotus, lavender, daisy or sakura, on a background colour (warm, sunny, cool, night, fresh, soft). The flower comes from keywords in the title and the lyrics, half each; the colour mood is picked the same way, otherwise it follows the flower. The same song always gets the same picture. No network, nothing saved. It is only a picture: the island colours still come from real covers.
 
 ## Look island (Update 33)
 

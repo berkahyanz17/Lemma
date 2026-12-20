@@ -19,7 +19,9 @@ use windows::{
     Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED},
 };
 
-use crate::media::model::{choose_session, extra_indices, session_keys, Brief, Cmd, MediaState, Other, Repeat, FOCUS_KEY};
+use crate::media::model::{
+    choose_session, extra_indices, session_keys, Brief, Cmd, MediaState, Other, Repeat, FOCUS_KEY,
+};
 
 /// Stop re-trying the cover art fetch after this many polls for one track.
 const MAX_ART_TRIES: u32 = 25;
@@ -58,12 +60,16 @@ impl Reader {
             return (None, Vec::new());
         };
         let mut list: Vec<Session> = match manager.GetSessions() {
-            Ok(v) => (0..v.Size().unwrap_or(0)).filter_map(|i| v.GetAt(i).ok()).collect(),
+            Ok(v) => (0..v.Size().unwrap_or(0))
+                .filter_map(|i| v.GetAt(i).ok())
+                .collect(),
             Err(_) => Vec::new(),
         };
         let current = manager.GetCurrentSession().ok();
         if list.is_empty() {
-            let key = current.as_ref().map(|c| session_keys(&[app_of(c)]).remove(0));
+            let key = current
+                .as_ref()
+                .map(|c| session_keys(&[app_of(c)]).remove(0));
             return (current.zip(key), Vec::new());
         }
         let apps: Vec<String> = list.iter().map(app_of).collect();
@@ -76,11 +82,15 @@ impl Reader {
                 *f = None;
             }
         }
-        let shown = choose_session(&keys, &apps, current_app.as_deref(), focus.as_deref()).unwrap_or(0);
+        let shown =
+            choose_session(&keys, &apps, current_app.as_deref(), focus.as_deref()).unwrap_or(0);
         let chosen = list.remove(shown);
         let mut keys = keys;
         let shown_key = keys.remove(shown);
-        (Some((chosen, shown_key)), list.into_iter().zip(keys).collect())
+        (
+            Some((chosen, shown_key)),
+            list.into_iter().zip(keys).collect(),
+        )
     }
 
     fn session(&mut self) -> Option<Session> {
@@ -92,7 +102,10 @@ impl Reader {
         let items: Vec<(Brief, MediaProps, String)> = sessions
             .iter()
             .filter_map(|(s, session_key)| {
-                let props = s.TryGetMediaPropertiesAsync().and_then(|op| op.get()).ok()?;
+                let props = s
+                    .TryGetMediaPropertiesAsync()
+                    .and_then(|op| op.get())
+                    .ok()?;
                 let playing = s
                     .GetPlaybackInfo()
                     .and_then(|i| i.PlaybackStatus())
@@ -108,7 +121,14 @@ impl Reader {
             })
             .collect();
         let briefs: Vec<Brief> = items.iter().map(|(b, _, _)| b.clone()).collect();
-        let picked = extra_indices(&briefs, Some((shown.app.as_str(), shown.title.as_str(), shown.artist.as_str())));
+        let picked = extra_indices(
+            &briefs,
+            Some((
+                shown.app.as_str(),
+                shown.title.as_str(),
+                shown.artist.as_str(),
+            )),
+        );
         if self.other_art.len() > 24 {
             self.other_art.clear();
         }
@@ -122,7 +142,14 @@ impl Reader {
                     entry.1 += 1;
                     entry.0 = read_thumbnail(props);
                 }
-                Other { kind: "system".into(), app: b.app.clone(), title: b.title.clone(), artist: b.artist.clone(), art: entry.0.clone(), key: session_key.clone() }
+                Other {
+                    kind: "system".into(),
+                    app: b.app.clone(),
+                    title: b.title.clone(),
+                    artist: b.artist.clone(),
+                    art: entry.0.clone(),
+                    key: session_key.clone(),
+                }
             })
             .collect()
     }
@@ -146,7 +173,9 @@ impl Reader {
                 if !m.can_shuffle {
                     return;
                 }
-                session.TryChangeShuffleActiveAsync(!m.shuffle).and_then(|op| op.get())
+                session
+                    .TryChangeShuffleActiveAsync(!m.shuffle)
+                    .and_then(|op| op.get())
             }
             Cmd::Repeat => {
                 let m = modes(&session);
@@ -158,10 +187,16 @@ impl Reader {
                     Repeat::All => MediaPlaybackAutoRepeatMode::List,
                     Repeat::One => MediaPlaybackAutoRepeatMode::Track,
                 };
-                session.TryChangeAutoRepeatModeAsync(next).and_then(|op| op.get())
+                session
+                    .TryChangeAutoRepeatModeAsync(next)
+                    .and_then(|op| op.get())
             }
             // The player's own volume and Stop are VLC-only.
-            Cmd::SwitchSource | Cmd::ShowSystem | Cmd::Volume(_) | Cmd::Stop => return,
+            Cmd::SwitchSource
+            | Cmd::ShowSystem
+            | Cmd::Volume(_)
+            | Cmd::Stop
+            | Cmd::SetVolume(_) => return,
         };
     }
 
@@ -172,17 +207,17 @@ impl Reader {
             self.forget_track();
             return MediaState::default();
         };
-        let props = match session
-            .TryGetMediaPropertiesAsync()
-            .and_then(|op| op.get())
-        {
+        let props = match session.TryGetMediaPropertiesAsync().and_then(|op| op.get()) {
             Ok(p) => p,
             Err(_) => return MediaState::default(),
         };
 
         let title = props.Title().map(|s| s.to_string()).unwrap_or_default();
         let artist = props.Artist().map(|s| s.to_string()).unwrap_or_default();
-        let album = props.AlbumTitle().map(|s| s.to_string()).unwrap_or_default();
+        let album = props
+            .AlbumTitle()
+            .map(|s| s.to_string())
+            .unwrap_or_default();
         let app = session
             .SourceAppUserModelId()
             .map(|s| s.to_string())
@@ -253,9 +288,19 @@ fn modes(session: &Session) -> Modes {
     };
     let controls = info.Controls().ok();
     Modes {
-        can_shuffle: controls.as_ref().and_then(|c| c.IsShuffleEnabled().ok()).unwrap_or(false),
-        can_repeat: controls.as_ref().and_then(|c| c.IsRepeatEnabled().ok()).unwrap_or(false),
-        shuffle: info.IsShuffleActive().ok().and_then(|r| r.Value().ok()).unwrap_or(false),
+        can_shuffle: controls
+            .as_ref()
+            .and_then(|c| c.IsShuffleEnabled().ok())
+            .unwrap_or(false),
+        can_repeat: controls
+            .as_ref()
+            .and_then(|c| c.IsRepeatEnabled().ok())
+            .unwrap_or(false),
+        shuffle: info
+            .IsShuffleActive()
+            .ok()
+            .and_then(|r| r.Value().ok())
+            .unwrap_or(false),
         repeat: info
             .AutoRepeatMode()
             .ok()
@@ -321,5 +366,7 @@ fn read_thumbnail(props: &MediaProps) -> Option<String> {
 }
 
 fn app_of(s: &Session) -> String {
-    s.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default()
+    s.SourceAppUserModelId()
+        .map(|a| a.to_string())
+        .unwrap_or_default()
 }

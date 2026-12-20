@@ -28,11 +28,10 @@ export default function FullLyrics() {
     document.documentElement.dataset.theme = settings.theme;
   }, [settings.theme]);
 
-  const { art, shown: artShown } = useArt(state, settings.covers);
-  const colours = useAccent(art);
-
   const fetched = useLyrics(state.trackKey);
   const lyrics = settings.lyrics ? fetched : null;
+  const { art, shown: artShown } = useArt(state, settings.covers, lyrics);
+  const colours = useAccent(art);
   const synced = lyrics && !lyrics.plain ? lyrics : null;
   const plainLines = lyrics?.plain ? lyrics.lines.map((l) => l.text) : null;
   const idx = useLyricIndex(synced, state, receivedAt, settings.lyricsOffsetMs);
