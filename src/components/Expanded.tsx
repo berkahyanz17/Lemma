@@ -22,10 +22,15 @@ export interface ExpandedProps {
 export function Expanded({ media, controls, running, art, toggles, vlcLink, onSetup, showUpNext, lyrics }: ExpandedProps) {
   const { receivedAt } = media;
   const state = showUpNext ? media.state : { ...media.state, upNext: [] };
-  // Shuffle and repeat exist for VLC only.
+  // Shuffle and repeat: VLC always, other players only when their session says they can.
   const vlcModes =
-    state.app === "VLC"
-      ? { shuffle: state.shuffle, repeat: state.repeat, onShuffle: media.shuffle, onRepeat: media.repeat }
+    state.canShuffle || state.canRepeat
+      ? {
+          shuffle: state.shuffle,
+          repeat: state.repeat,
+          onShuffle: state.canShuffle ? media.shuffle : undefined,
+          onRepeat: state.canRepeat ? media.repeat : undefined,
+        }
       : undefined;
   return (
     <div className="exp">

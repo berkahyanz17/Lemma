@@ -334,6 +334,9 @@ fn monitor_text(app: &AppHandle, config: &Config) -> String {
 pub struct TrayHandles {
     click_through: CheckMenuItem<Wry>,
     downloads: CheckMenuItem<Wry>,
+    clock: CheckMenuItem<Wry>,
+    up_next: CheckMenuItem<Wry>,
+    viz: CheckMenuItem<Wry>,
     queue: CheckMenuItem<Wry>,
     identify: CheckMenuItem<Wry>,
     themes: Vec<(Theme, CheckMenuItem<Wry>)>,
@@ -413,6 +416,76 @@ pub fn wake(app: &AppHandle) {
 pub fn flash(app: &AppHandle, title: &str, detail: &str) {
     app.state::<OverlayState>().user_hidden.store(false, Ordering::Relaxed);
     let _ = app.emit("lemma://message", serde_json::json!({ "title": title, "detail": detail }));
+}
+
+/// The Look island: change one appearance setting (the same as its tray row, which is kept in step).
+/// `key` is the config key; `value` a bool, or the theme name.
+#[tauri::command]
+pub fn look_set(app: AppHandle, key: String, value: serde_json::Value) {
+    let tray = app.state::<TrayHandles>();
+    let on = value.as_bool();
+    match (key.as_str(), on) {
+        ("clock", Some(b)) => {
+            let c = apply(&app, |c| c.clock = b);
+            let _ = tray.clock.set_checked(c.clock);
+        }
+        ("upNext", Some(b)) => {
+            let c = apply(&app, |c| c.up_next = b);
+            let _ = tray.up_next.set_checked(c.up_next);
+        }
+        ("visualizer", Some(b)) => {
+            let c = apply(&app, |c| c.visualizer = b);
+            let _ = tray.viz.set_checked(c.visualizer);
+        }
+        ("identifyIsland", Some(b)) => {
+            let c = apply(&app, |c| c.identify_island = b);
+            let _ = tray.identify.set_checked(c.identify_island);
+        }
+        ("queueIsland", Some(b)) => {
+            let c = apply(&app, |c| c.queue_island = b);
+            let _ = tray.queue.set_checked(c.queue_island);
+        }
+        ("theme", None) => {
+            if let Some(t) = value.as_str().and_then(Theme::parse) {
+                let c = apply(&app, |c| c.theme = t);
+                mark_theme(&tray, c.theme);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A Tools island button that is the same as a hotkey: runs that action (by its key in config.json).
+#[tauri::command]
+pub fn action_run(app: AppHandle, key: String) {
+    if let Some(action) = Action::ALL.iter().copied().find(|a| a.key() == key) {
+        run_action(&app, action);
+    }
+}
+
+/// The Tools island's buttons that have no hotkey action behind them.
+#[tauri::command]
+pub fn tools_run(app: AppHandle, id: String) {
+    match id.as_str() {
+        "name-file" => crate::fingerprint::fingerprintrun::name_current(&app),
+        "update" => crate::update::updaterun::click_from_ui(&app),
+        "save-now" => {
+            let Some(song) = app.state::<crate::media::MediaHandle>().current_song() else {
+                flash(&app, "Nothing to save", "Play a song first");
+                return;
+            };
+            flash(&app, "Saving...", &song.title);
+            let _ = std::thread::Builder::new().name("tools-save".into()).spawn(move || {
+                let note = |msg: String| {
+                    if let Some(dir) = crate::shell::paths::app_dir() {
+                        crate::lyrics::lrc::append_log(&dir.join("downloads.log"), &msg);
+                    }
+                };
+                crate::download::downloadrun::save_song(&app, &song, &note);
+            });
+        }
+        _ => {}
+    }
 }
 
 /// Do what a tray item or a hotkey asks. One place, so both behave the same.
@@ -519,6 +592,7 @@ pub fn run_action(app: &AppHandle, action: Action) {
         }
         // VLC only; the other players ignore these two.
         Action::Shuffle => app.state::<crate::media::MediaHandle>().send(Cmd::Shuffle),
+        Action::Stop => app.state::<crate::media::MediaHandle>().send(Cmd::Stop),
         Action::Repeat => app.state::<crate::media::MediaHandle>().send(Cmd::Repeat),
         Action::Theme => {
             let c = apply(app, |c| c.theme = c.theme.next());
@@ -568,25 +642,14 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     // Top level, so it works while the island is hidden.
     let identify_song = plain("identify-song", "Identify song".into(), None)?;
     // Appearance
-    let align = plain("align", align_text(&config), Some(Action::Position))?;
-    let monitor = plain("monitor", monitor_text(&handle, &config), Some(Action::Monitor))?;
     // Control
-    let play_pause = plain("play-pause", "Play / pause".into(), Some(Action::PlayPause))?;
-    let prev = plain("prev", "Previous".into(), Some(Action::Prev))?;
-    let next = plain("next", "Next".into(), Some(Action::Next))?;
-    let pin = plain("pin", "Pin / unpin the island".into(), Some(Action::Pin))?;
-    let lyrics_toggle = plain("lyrics-toggle", "Show / hide lyrics".into(), Some(Action::Lyrics))?;
-    let full_lyrics = plain("full-lyrics", "Full-screen lyrics".into(), Some(Action::FullLyrics))?;
     let volume_up = plain("volume-up", "Volume up".into(), Some(Action::VolumeUp))?;
     let volume_down = plain("volume-down", "Volume down".into(), Some(Action::VolumeDown))?;
+    let stop = plain("stop", "Stop (VLC)".into(), Some(Action::Stop))?;
     let shuffle = plain("shuffle", "Shuffle (VLC)".into(), Some(Action::Shuffle))?;
     let repeat = plain("repeat", "Repeat: off / all / one (VLC)".into(), Some(Action::Repeat))?;
     // Lyrics timing
-    let earlier = plain("earlier", "Show lyrics earlier (-250 ms)".into(), Some(Action::Earlier))?;
-    let later = plain("later", "Show lyrics later (+250 ms)".into(), Some(Action::Later))?;
-    let reset = plain("reset", offset_text(config.lyrics_offset_ms), Some(Action::ResetTiming))?;
     // Lyrics and covers
-    let retry = plain("retry", "Retry for this track".into(), Some(Action::Retry))?;
     let fix_song = plain("fix-song", "Fix this song...".into(), None)?;
     let name_file = plain("name-file", "Name this file from its sound (VLC)".into(), None)?;
     let fetch_lyrics = plain("batch-lyrics", Job::Lyrics.idle_text().into(), None)?;
@@ -599,8 +662,6 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let logs = plain("logs", "Open logs folder".into(), None)?;
     let quit = plain("quit", "Quit".into(), Some(Action::Quit))?;
     // Theme
-    let arrange = plain("arrange", "Arrange islands".into(), Some(Action::Arrange))?;
-    let theme_next = plain("theme-next", "Next theme".into(), Some(Action::Theme))?;
     drop(plain);
 
     let mut check = |id: &str, text: &str, enabled: bool, on: bool, action: Option<Action>| -> tauri::Result<CheckMenuItem<Wry>> {
@@ -612,8 +673,8 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         Ok(item)
     };
     let clock = check("clock", "Clock in the small island", true, config.clock, None)?;
-    let queue = check("queue-island", "Games island", true, config.queue_island, Some(Action::Islands))?;
-    let identify_island = check("identify-island", "Identify island", true, config.identify_island, Some(Action::Islands))?;
+    let queue = check("queue-island", "Look island", true, config.queue_island, Some(Action::Islands))?;
+    let identify_island = check("identify-island", "Tools island", true, config.identify_island, Some(Action::Islands))?;
     let up_next = check("up-next", "Show Up next (VLC)", true, config.up_next, None)?;
     let theme_items = Theme::ALL
         .iter()
@@ -648,21 +709,17 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let update = MenuItem::with_id(app, "update", crate::update::updaterun::CHECK_TEXT, true, None::<&str>)?;
     crate::update::updaterun::start(&handle, update.clone());
 
-    // One level of groups, no nesting. Order: Appearance, Control, Lyrics timing, Lyrics and covers,
-    // Music library, System.
-    let appearance = Submenu::with_items(app, "Appearance", true, &[&align, &arrange, &queue, &identify_island, &monitor, &clock, &up_next, &click_through, &viz])?;
-    let mut theme_rows: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = theme_items.iter().map(|(_, i)| i as _).collect();
-    theme_rows.push(&theme_next);
-    let theme = Submenu::with_items(app, "Theme", true, &theme_rows)?;
-    let control = Submenu::with_items(app, "Control", true, &[&play_pause, &prev, &next, &pin, &lyrics_toggle, &full_lyrics, &volume_up, &volume_down, &shuffle, &repeat])?;
-    let timing = Submenu::with_items(app, "Lyrics timing", true, &[&earlier, &later, &reset])?;
+    // One level of groups, no nesting. Order: Appearance, Control, Lyrics and covers, Music library,
+    // System. Rows that have both an island button and a hotkey are not here (Update 33).
+    let appearance = Submenu::with_items(app, "Appearance", true, &[&queue, &identify_island, &clock, &up_next, &click_through, &viz])?;
+    let control = Submenu::with_items(app, "Control", true, &[&volume_up, &volume_down, &stop, &shuffle, &repeat])?;
     let lyrics_covers = Submenu::with_items(
         app,
         "Lyrics and covers",
         true,
-        &[&lyrics, &covers, &retry, &fix_song, &name_file, &fetch_lyrics, &fetch_covers],
+        &[&lyrics, &covers, &fix_song, &name_file, &fetch_lyrics, &fetch_covers],
     )?;
-    let music = Submenu::with_items(app, "Music library", true, &[&downloads, &library_folder, &vlc_setup, &identify_setup])?;
+    let music = Submenu::with_items(app, "Music library", true, &[&library_folder, &vlc_setup, &identify_setup])?;
     let system = Submenu::with_items(app, "System", true, &[&autostart, &update, &logs])?;
     let menu = Menu::with_items(
         app,
@@ -671,9 +728,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
             &identify_song,
             &PredefinedMenuItem::separator(app)?,
             &appearance,
-            &theme,
             &control,
-            &timing,
             &lyrics_covers,
             &music,
             &system,
@@ -683,7 +738,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     )?;
 
     app.manage(KeyedItems(keyed));
-    app.manage(TrayHandles { click_through: click_through.clone(), downloads: downloads.clone(), queue: queue.clone(), identify: identify_island.clone(), themes: theme_items });
+    app.manage(TrayHandles { click_through: click_through.clone(), downloads: downloads.clone(), clock: clock.clone(), up_next: up_next.clone(), viz: viz.clone(), queue: queue.clone(), identify: identify_island.clone(), themes: theme_items });
 
     let mut tray = TrayIconBuilder::with_id(crate::library::batchrun::TRAY_ID)
         .tooltip("Lemma")
@@ -728,29 +783,16 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                     let _ = app.state::<TrayHandles>().identify.set_checked(c.identify_island);
                 }
                 "identify-song" => crate::identify::identifyrun::start(app, false),
-                "arrange" => run_action(app, Action::Arrange),
                 "click-through" => run_action(app, Action::ClickThrough),
-                "earlier" => run_action(app, Action::Earlier),
-                "later" => run_action(app, Action::Later),
-                "reset" => run_action(app, Action::ResetTiming),
-                "monitor" => run_action(app, Action::Monitor),
-                "align" => run_action(app, Action::Position),
-                "retry" => run_action(app, Action::Retry),
-                "theme-next" => run_action(app, Action::Theme),
                 id if id.starts_with("theme-") => {
                     if let Some(t) = Theme::parse(&id["theme-".len()..]) {
                         let c = apply(app, |c| c.theme = t);
                         mark_theme(&app.state::<TrayHandles>(), c.theme);
                     }
                 }
-                "play-pause" => run_action(app, Action::PlayPause),
-                "prev" => run_action(app, Action::Prev),
-                "next" => run_action(app, Action::Next),
-                "pin" => run_action(app, Action::Pin),
-                "lyrics-toggle" => run_action(app, Action::Lyrics),
-                "full-lyrics" => run_action(app, Action::FullLyrics),
                 "volume-up" => run_action(app, Action::VolumeUp),
                 "volume-down" => run_action(app, Action::VolumeDown),
+                "stop" => run_action(app, Action::Stop),
                 "shuffle" => run_action(app, Action::Shuffle),
                 "repeat" => run_action(app, Action::Repeat),
                 "batch-lyrics" => {

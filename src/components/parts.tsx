@@ -216,12 +216,12 @@ export interface Toggles {
   onLyrics: () => void;
 }
 
-/** VLC's shuffle and repeat, shown beside the transport buttons only when VLC is the source. */
+/** Shuffle and repeat, shown beside the transport buttons for a player that has them (a missing handler = not offered). */
 export interface VlcModes {
   shuffle: boolean;
   repeat: RepeatMode;
-  onShuffle: () => void;
-  onRepeat: () => void;
+  onShuffle?: () => void;
+  onRepeat?: () => void;
 }
 
 const REPEAT_TITLE = { off: "Repeat: off", all: "Repeat: playlist", one: "Repeat: this song" } as const;
@@ -265,7 +265,7 @@ export function Controls({ playing, onPrev, onToggle, onNext, toggles, vlc, upNe
           </svg>
         </button>
       )}
-      {vlc && (
+      {vlc?.onShuffle && (
         <button
           type="button"
           className={vlc.shuffle ? "mode on" : "mode"}
@@ -307,7 +307,7 @@ export function Controls({ playing, onPrev, onToggle, onNext, toggles, vlc, upNe
           <path d="M16 5h2v14h-2zM4 5.5v13a.6.6 0 0 0 .95.48L13.6 13a1 1 0 0 0 0-1.64L4.95 5.02A.6.6 0 0 0 4 5.5Z" />
         </svg>
       </button>
-      {vlc && (
+      {vlc?.onRepeat && (
         <button
           type="button"
           className={vlc.repeat !== "off" ? "mode on" : "mode"}

@@ -226,3 +226,104 @@ button.id-row {
   background: var(--faint);
   color: var(--ink);
 }
+
+/* Tools island: rows of icon buttons and a caption line. */
+.tools {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px 8px;
+  box-sizing: border-box;
+}
+.tools-row {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  min-height: 34px;
+}
+.tool,
+.tools .id-dot {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    transform 90ms ease,
+    opacity 120ms ease;
+}
+.tools .id-dot {
+  border-radius: 50%;
+}
+.tool:hover,
+.tools .id-dot:hover {
+  background: rgb(var(--fg) / 0.12);
+}
+.tool:active {
+  transform: scale(0.9);
+}
+.tool:focus {
+  outline: none;
+}
+.tool.on {
+  color: var(--accent-use);
+}
+.tool.off {
+  opacity: 0.45;
+}
+.tools .id-ring {
+  inset: 4px;
+}
+.tools .id-fill {
+  inset: 2px;
+}
+.tools .id-auto {
+  top: -2px;
+  right: -4px;
+  font-size: 7px;
+}
+.tools-cap {
+  height: 16px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgb(var(--fg) / 0.6);
+}
+
+/* The small Tools island: the Identify button and a word; a click on the rest brings the full island. */
+.tools-mini {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 0 12px;
+  cursor: pointer;
+}
+.tools-mini .id-dot {
+  flex: none;
+}
+.tools-mini-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+  font-weight: 600;
+  font-size: 13px;
+}
+.tools-mini-sub {
+  font-size: 10px;
+  font-weight: 500;
+  color: rgb(var(--fg) / 0.5);
+}

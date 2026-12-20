@@ -236,6 +236,8 @@ impl Vlc {
             sources: 0,
             shuffle: st.shuffle,
             repeat: st.repeat,
+            can_shuffle: true,
+            can_repeat: true,
             volume: st.volume,
             up_next: Vec::new(),
             others: Vec::new(),
@@ -251,6 +253,7 @@ impl Vlc {
             Cmd::Prev => "/requests/status.json?command=pl_previous".to_string(),
             Cmd::Seek(ms) => format!("/requests/status.json?command=seek&val={}", ms / 1000),
             Cmd::Shuffle => "/requests/status.json?command=pl_random".to_string(),
+            Cmd::Stop => "/requests/status.json?command=pl_stop".to_string(),
             Cmd::Volume(steps) => volume_path(steps),
             Cmd::Repeat => {
                 // Two toggles make three states; send what moves it on by one, and remember where it is
@@ -762,9 +765,17 @@ mod tests {
     }
 
     #[test]
+    fn repeat_steps_through_all_three_states() {
+        assert_eq!(Repeat::Off.next(), Repeat::All);
+        assert_eq!(Repeat::All.next(), Repeat::One);
+        assert_eq!(Repeat::One.next(), Repeat::Off);
+    }
+
+    #[test]
     fn shuffle_repeat_and_volume_commands() {
         let (port, log) = serve("pw", false);
         let mut vlc = Vlc::new(cfg(port, "pw"));
+        vlc.apply(Cmd::Stop);
         vlc.apply(Cmd::Shuffle);
         vlc.apply(Cmd::Volume(2));
         vlc.apply(Cmd::Volume(-1));
@@ -775,6 +786,7 @@ mod tests {
         vlc.apply(Cmd::Repeat);
         let lines = log.lock().unwrap().clone();
         let expect = [
+            "GET /requests/status.json?command=pl_stop HTTP/1.1",
             "GET /requests/status.json?command=pl_random HTTP/1.1",
             "GET /requests/status.json?command=volume&val=%2B26 HTTP/1.1",
             "GET /requests/status.json?command=volume&val=-13 HTTP/1.1",

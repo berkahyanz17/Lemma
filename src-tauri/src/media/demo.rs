@@ -41,6 +41,12 @@ impl Reader {
                 return;
             }
             Cmd::SwitchSource | Cmd::ShowSystem | Cmd::Shuffle | Cmd::Repeat | Cmd::Volume(_) => return,
+            Cmd::Stop => {
+                self.playing = false;
+                self.base_ms = 0;
+                self.since = Instant::now();
+                return;
+            }
             Cmd::Next | Cmd::Prev => {
                 self.base_ms = 0;
                 self.since = Instant::now();

@@ -27,6 +27,8 @@ const DEMO_STATE: MediaState = {
   trackKey: "demo",
   sources: 2,
   shuffle: false,
+  canShuffle: true,
+  canRepeat: true,
   repeat: "off",
   volume: 100,
   upNext: ["Second Song", "Third Song", "A Fourth Song With A Rather Long Name"],

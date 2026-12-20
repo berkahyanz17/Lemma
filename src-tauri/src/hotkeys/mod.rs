@@ -39,10 +39,11 @@ pub enum Action {
     VolumeDown,
     Arrange,
     Islands,
+    Stop,
 }
 
 impl Action {
-    pub const ALL: [Action; 23] = [
+    pub const ALL: [Action; 24] = [
         Action::ShowHide,
         Action::Pin,
         Action::Lyrics,
@@ -66,6 +67,7 @@ impl Action {
         Action::VolumeDown,
         Action::Arrange,
         Action::Islands,
+        Action::Stop,
     ];
 
     /// Name in `config.json` (`"hotkeys": { "showHide": "Ctrl+Alt+L" }`).
@@ -94,6 +96,7 @@ impl Action {
             Action::VolumeDown => "volumeDown",
             Action::Arrange => "arrange",
             Action::Islands => "islands",
+            Action::Stop => "stop",
         }
     }
 
@@ -122,6 +125,7 @@ impl Action {
             Action::VolumeDown => "Ctrl+Alt+-",
             Action::Arrange => "Ctrl+Alt+N",
             Action::Islands => "Ctrl+Alt+I",
+            Action::Stop => "Ctrl+Alt+X",
         }
     }
 }

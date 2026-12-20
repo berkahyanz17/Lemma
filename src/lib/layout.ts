@@ -24,17 +24,19 @@ export const SIZE: Record<Mode, { w: number; h: number; r: number }> = {
   mini: { w: 200, h: 62, r: 24 },
 };
 
-/** The Identify island: a round button, a short text, or the match with its cover (and the Download? question). */
+/** The Tools island: icon buttons and a caption line, a short text, or the match with its cover (and the Download? question). */
 export const IDENTIFY_SIZE = {
-  dot: { w: 62, h: 62, r: 31 },
+  tools: { w: 258, h: 158, r: 28 },
+  /** The Tools island when another island has the centre: Identify and a word. */
+  mini: { w: 190, h: 62, r: 24 },
   text: { w: 190, h: 62, r: 31 },
   result: { w: 330, h: 66, r: 30 },
   question: { w: 330, h: 98, r: 30 },
 } as const;
 
-/** The games island: the menu, big (it has the centre) and small (it sits at the side). A game has its own size. */
-export const GAMES_SIZE = {
-  big: { w: 420, h: 132, r: 30 },
+/** The Look island: the appearance panel with the games row, big (it has the centre) and small (it sits at the side). A game has its own size. */
+export const LOOK_SIZE = {
+  big: { w: 420, h: 214, r: 30 },
   mini: { w: 190, h: 62, r: 24 },
 } as const;
 

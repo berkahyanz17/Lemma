@@ -51,16 +51,14 @@ Tray icon (groups are one level deep, and each row shows its hotkey at the right
 
 - **Show / hide Lemma**
 - **Identify song** (top level, works while the island is hidden)
-- **Appearance**: Layout, Arrange islands, Games island, Identify island, Monitor, Clock in the small island, Show Up next (VLC), Click-through, Live equalizer
-- **Theme**: Default, Mint, Glossy, Vibrant (follows the cover), Rose, Midnight, Deep Ocean, Ember (check mark on the one in use), Next theme
-- **Control**: Play / pause, Previous, Next, Pin / unpin, Show / hide lyrics, Full-screen lyrics, Volume up, Volume down, Shuffle (VLC), Repeat (VLC)
-- **Lyrics timing**: earlier, later, reset
-- **Lyrics and covers**: Fetch lyrics, Fetch cover art, Retry for this track, **Fix this song...**, download lyrics / covers for the whole VLC playlist
-- **Music library**: Save playing Spotify / YouTube Music songs, Library folder..., VLC setup...
+- **Appearance**: Look island, Tools island, Clock in the small island, Show Up next (VLC), Click-through, Live equalizer
+- **Control**: Volume up, Volume down, Stop (VLC), Shuffle (VLC), Repeat (VLC)
+- **Lyrics and covers**: Fetch lyrics, Fetch cover art, **Fix this song...**, Name this file from its sound (VLC), download lyrics / covers for the whole VLC playlist
+- **Music library**: Library folder..., VLC setup..., Identify setup...
 - **System**: Start with Windows, Check for updates, Open logs folder
 - **Quit** (quits at once)
 
-Hover a button on the island for a moment and its name and hotkey show (for example "Keep open (Ctrl+Alt+P)").
+Update 33 trimmed the tray: a row is only gone when its island button and a hotkey both exist (play/pause, previous, next, pin, lyrics on/off, full screen, lyrics timing, retry, layout, arrange, monitor, themes, save songs). They all still work from the Tools and Look islands and their hotkeys. Hover a button on the main island for a moment and its name and hotkey show; the Tools and Look islands show it on a line at the bottom at once.
 
 ## Prerequisites (Windows)
 
@@ -373,6 +371,7 @@ Global, so they work whichever app has focus. All use Ctrl+Alt:
 | Ctrl+Alt+F | Shuffle on / off (VLC) |
 | Ctrl+Alt+O | Repeat: off, playlist, this song (VLC) |
 | Ctrl+Alt+V | Full-screen lyrics on / off |
+| Ctrl+Alt+X | Stop playback (VLC only; the track goes back to its start) |
 | Ctrl+Alt+= | Volume up (VLC: 5% of VLC's own volume; other players: Windows volume) |
 | Ctrl+Alt+- | Volume down (same) |
 | Ctrl+Alt+Q | Quit Lemma: press twice. The first press shows "Quit Lemma?" on the island, a second press within 3 s quits |
@@ -418,16 +417,20 @@ screen edge; the last three only differ when more than one island is out (see be
 
 ## Islands (Update 23)
 
-A small **Games** island comes out beside the main one while it is open (hover or pinned), for any player. Tray >
-Appearance > **Games island** or **Ctrl+Alt+I** turns it off (`"queueIsland": false`, the key keeps its old name). It replaced
-the Up next island of Update 23; the "Up next:" line on the main island (VLC) stays. A click on a small island brings it to the centre; **Ctrl+Alt+N** (tray: Arrange islands) swaps the
+A small **Look** island comes out beside the main one while it is open (hover or pinned), for any player. Tray >
+Appearance > **Look island** or **Ctrl+Alt+I** turns it off (`"queueIsland": false`, the key keeps its old name). It replaced
+the Games island of Update 31, which replaced the Up next island of Update 23; the "Up next:" line on the main island (VLC) stays. A click on a small island brings it to the centre; **Ctrl+Alt+N** (tray: Arrange islands) swaps the
 centre one with the other (three islands: centre trades with the left, then the right one, six presses for all six orders; more than
 three rotate by one). With a single island Ctrl+Alt+N moves it Centre / Left / Right. The order is remembered.
 Layouts: Row (islands centred on one line), Staggered V (small ones lower), Fan (small ones tucked behind, tilted).
 
+## Look island (Update 33)
+
+The Look island holds everything about how Lemma looks, in one panel: eight theme dots (the one in use is ringed), chips for Clock, Up next, Equalizer, Click-through and the Tools island (lit = on), Layout (each press goes to the next one), Arrange, Monitor, and the four games. A line at the bottom names the thing under the cursor and its hotkey. Shuffle and repeat now also show beside the transport buttons for a web or system player, but only when the player says it can (most browser tabs will not). Controls come from Windows' media session; if a button does nothing, the player ignores the request.
+
 ## Mini games (Update 31)
 
-Click the small Games island to bring it to the centre, then pick **Lemonash** (a lemon runs, a click jumps over the spikes),
+Click the small Look island to bring it to the centre, then pick (in its bottom row) **Lemonash** (a lemon runs, a click jumps over the spikes),
 **Flymon** (click to flap through the gaps), **Mack** (click to drop the sliding block on the tower) or **Zest** (click when the
 needle is over the zone). Mouse only, one click is the whole control. The island grows to the size of the game; the cross goes
 back to the menu. Each song has its own level (the same song always gives the same one) and its own best score (kept in the
@@ -462,6 +465,10 @@ same browser are told apart.
 - Caveat: Windows tells us the "current" player by app name only, so with two tabs of one browser the first one is taken
   until you pick the other; the order Windows lists sessions in decides which tab is "#0" and "#1".
 - Switching takes about half a second (the lyrics and cover are looked up again).
+
+## Tools island (Update 32)
+
+The Identify island is now the **Tools island**. Beside the main island it is a small "Tools" button (the Identify button is on it, tap = listen once, hold = auto); click the rest of it to bring the full island to the centre. Rows of icon buttons, and a line at the bottom that names the button under the cursor and its hotkey: **Identify**, Fix this song, Name this file from its sound (VLC only), Retry lyrics and cover, Save this song now, Save songs automatically (lit when on); Lyrics on/off, full screen, earlier, later, reset timing; with VLC: volume down/up and VLC setup; Check for updates (the result shows on the island). The tray keeps every row it had. Stop (VLC only) has a hotkey (Ctrl+Alt+X) and a tray row (Control > Stop), no island button.
 
 ## Identify a song (Update 24, free since Update 27)
 

@@ -7,8 +7,12 @@ interface Block {
 }
 
 const BH = 16;
-const BASE_W = 110;
-const FLOOR = 18;
+const BASE_W = 100;
+/** Free space left and right (the island's corners are round) and under the floor line. */
+const MARGIN = 20;
+const FLOOR = 30;
+/** The sliding block never goes above this line: the score row is up there. */
+const CEILING = 58;
 const PERFECT = 3;
 
 /** Mack: a block slides across; a click drops it on the tower, and what hangs over is cut off. */
@@ -42,7 +46,7 @@ export class Mack implements Game {
     const top = this.blocks[this.blocks.length - 1];
     this.mw = top.w;
     this.dir = dir;
-    this.mx = dir > 0 ? 0 : this.w - this.mw;
+    this.mx = dir > 0 ? MARGIN : this.w - MARGIN - this.mw;
   }
 
   private speed() {
@@ -72,16 +76,16 @@ export class Mack implements Game {
   step(dt: number) {
     if (this.phase !== "running") return;
     this.mx += this.dir * this.speed() * dt;
-    const max = this.w - this.mw;
+    const max = this.w - MARGIN - this.mw;
     if (this.mx > max) {
       this.mx = max;
       this.dir = -1;
-    } else if (this.mx < 0) {
-      this.mx = 0;
+    } else if (this.mx < MARGIN) {
+      this.mx = MARGIN;
       this.dir = 1;
     }
     // The view climbs with the tower so the top stays in sight.
-    const want = Math.max(0, (this.blocks.length - 7) * BH);
+    const want = Math.max(0, (this.blocks.length + 1) * BH - (this.h - FLOOR - CEILING));
     this.cam += (want - this.cam) * Math.min(1, dt * 6);
     this.flash = Math.max(0, this.flash - dt * 3);
   }
@@ -91,7 +95,7 @@ export class Mack implements Game {
     ctx.fillRect(0, 0, this.w, this.h);
     const base = this.h - FLOOR + this.cam;
     ctx.fillStyle = pal.fg(0.3);
-    ctx.fillRect(0, this.h - FLOOR + this.cam, this.w, 3);
+    ctx.fillRect(MARGIN - 6, this.h - FLOOR + this.cam, this.w - 2 * MARGIN + 12, 3);
     this.blocks.forEach((b, i) => {
       ctx.fillStyle = i % 2 ? pal.lemon : pal.lemonDark;
       ctx.fillRect(b.x, base - (i + 1) * BH, b.w, BH - 1);

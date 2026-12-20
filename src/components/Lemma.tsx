@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { call, on } from "../lib/bridge";
 import { hitOf, place } from "../lib/arrange";
-import { CANVAS, GAMES_SIZE, IDENTIFY_SIZE, SIZE, TOP, type Mode } from "../lib/layout";
+import { CANVAS, LOOK_SIZE, IDENTIFY_SIZE, SIZE, TOP, type Mode } from "../lib/layout";
 import { GAME_SIZE, type GameId } from "../lib/games";
 import { pickMode } from "../lib/mode";
 import { usePersisted } from "../hooks/usePersisted";
@@ -22,7 +22,7 @@ import { identifyView } from "./IdentifyPill";
 import { IdentifyIsland } from "./islands/IdentifyIsland";
 import { MainIsland } from "./islands/MainIsland";
 import { OtherIsland } from "./islands/OtherIsland";
-import { GamesIsland } from "./islands/GamesIsland";
+import { LookIsland } from "./islands/LookIsland";
 import type { Look } from "./islands/look";
 import { useMedia } from "../hooks/useMedia";
 import type { Other } from "../lib/types";
@@ -159,7 +159,7 @@ export default function Lemma() {
   // The islands. Games and the players only come out beside the main one while it is open (hover or
   // pinned). Identify also shows itself while it works, even when the main island is hidden (the tray's
   // "Identify song").
-  const gamesOn = settings.queueIsland;
+  const lookOn = settings.queueIsland;
   // The game that is on (the games island grows to its size), if any.
   const [game, setGame] = useState<GameId | null>(null);
   const identify = useIdentify();
@@ -173,14 +173,14 @@ export default function Lemma() {
   const [pending, setPending] = useState<string | null>(null);
   const mainRing = pending ?? mainKeyId;
   const otherId = (o: Other) => `p:${o.key}`;
-  const room = Math.max(0, 5 - 1 - (gamesOn ? 1 : 0) - (identifyOn ? 1 : 0));
+  const room = Math.max(0, 5 - 1 - (lookOn ? 1 : 0) - (identifyOn ? 1 : 0));
   // While a switch is under way the player that was on show is not in `others` yet: keep its island so the order holds.
   const leaving: Other[] =
     pending !== null && pending !== mainKeyId && state.active && state.playing
       ? [{ kind: state.app === "VLC" ? "vlc" : "system", app: state.app, title: state.title, artist: state.artist, art: state.art, key: state.key }]
       : [];
   const others = [...leaving, ...(state.others ?? [])].filter((o) => otherId(o) !== mainRing).slice(0, room);
-  const allIds = [mainRing, ...(gamesOn ? ["games"] : []), ...(identifyOn ? ["identify"] : []), ...others.map(otherId)];
+  const allIds = [mainRing, ...(lookOn ? ["look"] : []), ...(identifyOn ? ["identify"] : []), ...others.map(otherId)];
   const arrangement = useArrangement(allIds);
   // A player in the centre is the one that plays: ask for it when the user moved it there.
   const switchTo = (next: { order: string[] }) => {
@@ -204,21 +204,23 @@ export default function Lemma() {
     prevMain.current = mainKeyId;
     if (was !== mainKeyId && arrangement.order[0] === was) arrangement.bring(mainKeyId);
   }, [mainKeyId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const isShown = (id: string) => id.startsWith("p:") ? (id === mainRing ? mode !== "hidden" : grouped) : id === "games" ? gamesOn && grouped : identifyOn && (grouped || identifyBusy);
-  const identifyView_ = identifyView(identify);
+  const isShown = (id: string) => id.startsWith("p:") ? (id === mainRing ? mode !== "hidden" : grouped) : id === "look" ? lookOn && grouped : identifyOn && (grouped || identifyBusy);
+  const identifyIdle = identifyView(identify);
   // A match takes the centre while it is on show (the others step aside as small islands).
-  const resultUp = identifyView_ === "result" || identifyView_ === "question";
+  const resultUp = identifyIdle === "result" || identifyIdle === "question";
   const shown = arrangement.order.filter(isShown);
   const list = resultUp && shown.includes("identify") ? ["identify", ...shown.filter((id) => id !== "identify")] : shown;
   const centre = list[0] ?? mainRing;
   const mainMode: Mode = grouped && list.length > 1 && centre !== mainRing ? "mini" : mode;
-  const gamesBig = centre === "games";
+  const lookBig = centre === "look";
+  // The Tools island is big only while it has the centre (and the main island is open); else it is a small button.
+  const identifyView_ = identifyIdle === "tools" && !(centre === "identify" && grouped) ? "mini" : identifyIdle;
 
   const volume = useVolumeUi(media, mainMode, settings.volumeHintSeen);
 
   // Where each island goes in the canvas (slot 0 of `list` is the big one in the middle).
   const boxOf = (id: string) =>
-    id === mainRing ? SIZE[mainMode] : id.startsWith("p:") ? SIZE.mini : id === "games" ? (gamesBig ? (game ? GAME_SIZE[game] : GAMES_SIZE.big) : GAMES_SIZE.mini) : IDENTIFY_SIZE[identifyView_];
+    id === mainRing ? SIZE[mainMode] : id.startsWith("p:") ? SIZE.mini : id === "look" ? (lookBig ? (game ? GAME_SIZE[game] : LOOK_SIZE.big) : LOOK_SIZE.mini) : IDENTIFY_SIZE[identifyView_];
   const boxes = list.map(boxOf);
   const spots = place(settings.align, boxes);
   const away = { x: (CANVAS.w - SIZE.compact.w) / 2, y: TOP, scale: 1, rotate: 0, z: 0, opacity: 1 };
@@ -274,7 +276,7 @@ export default function Lemma() {
     };
   };
   const mainLook = lookOf(mainRing, SIZE[mainMode]);
-  const gamesLook = lookOf("games", boxOf("games"), !list.includes("games"));
+  const lookLook = lookOf("look", boxOf("look"), !list.includes("look"));
   const identifyLook = lookOf("identify", IDENTIFY_SIZE[identifyView_], !list.includes("identify"));
   if (mainMode === "hidden") mainLook.animate.y -= 8;
   if (mainMode === "hidden") mainLook.animate.opacity = 0;
@@ -285,18 +287,19 @@ export default function Lemma() {
       style={accent ? ({ "--accent": accent.accent, "--accent-base": accent.base } as CSSProperties) : undefined}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {gamesOn && (
-        <GamesIsland
-          big={gamesBig}
+      {lookOn && (
+        <LookIsland
+          big={lookBig}
           game={game}
           songKey={`${state.title}|${state.artist}`}
-          look={gamesLook}
-          shown={list.includes("games")}
+          settings={settings}
+          look={lookLook}
+          shown={list.includes("look")}
           setOver={setOver}
-          onBring={() => arrangement.bring("games")}
+          onBring={() => arrangement.bring("look")}
           onPlay={(id) => {
             setGame(id);
-            arrangement.bring("games");
+            arrangement.bring("look");
           }}
           onClose={() => setGame(null)}
         />
@@ -306,7 +309,7 @@ export default function Lemma() {
         return <OtherIsland key={id} o={o} look={lookOf(id, SIZE.mini, !list.includes(id))} shown={list.includes(id)} setOver={setOver} onPick={() => switchTo(arrangement.bring(id))} />;
       })}
       {identifyOn && (
-        <IdentifyIsland state={identify} view={identifyView_} look={identifyLook} shown={list.includes("identify")} setOver={setOver} onSetup={() => setup.openSetup("identify")} />
+        <IdentifyIsland onBring={() => arrangement.bring("identify")} state={identify} view={identifyView_} look={identifyLook} shown={list.includes("identify")} setOver={setOver} onSetup={() => setup.openSetup("identify")} tools={{ vlc: state.app === "VLC", lyricsOn: showLyrics, autoSave: settings.downloads, openSetup: setup.openSetup }} />
       )}
       <MainIsland
         look={mainLook}

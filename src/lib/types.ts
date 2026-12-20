@@ -16,6 +16,9 @@ export interface MediaState {
   sources: number;
   /** VLC only (other players leave these at off / 0): shuffle, repeat state, and VLC's own volume in percent. */
   shuffle: boolean;
+  /** The player offers shuffle / repeat (VLC, or a web/system session that says so). */
+  canShuffle: boolean;
+  canRepeat: boolean;
   repeat: RepeatMode;
   volume: number;
   /** VLC only: names of the next few playlist tracks. */
@@ -65,6 +68,8 @@ export interface Settings {
   clock: boolean;
   /** Show "Up next" for VLC. */
   upNext: boolean;
+  /** Songs are saved automatically (the Save songs toggle). */
+  downloads: boolean;
   /** The games island beside the main one (the config key is still "queueIsland"). */
   queueIsland: boolean;
   /** The Identify island beside the main one. */
@@ -104,6 +109,8 @@ export const EMPTY_STATE: MediaState = {
   trackKey: "",
   sources: 0,
   shuffle: false,
+  canShuffle: false,
+  canRepeat: false,
   repeat: "off",
   volume: 0,
   upNext: [],

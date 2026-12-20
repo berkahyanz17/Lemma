@@ -22,6 +22,8 @@ const CHECK_EVERY: Duration = Duration::from_secs(12 * 60 * 60);
 
 static LATEST: Mutex<Option<Release>> = Mutex::new(None);
 static BUSY: AtomicBool = AtomicBool::new(false);
+/// The tray item, kept so the island's button can run the same check.
+static ITEM: Mutex<Option<MenuItem<Wry>>> = Mutex::new(None);
 
 fn note(msg: &str) {
     if let Some(dir) = crate::shell::paths::app_dir() {
@@ -67,6 +69,9 @@ fn check(app: &AppHandle, item: &MenuItem<Wry>, manual: bool) {
 
 /// Start the background checks. `item` is the tray item that shows the result.
 pub fn start(app: &AppHandle, item: MenuItem<Wry>) {
+    if let Ok(mut slot) = ITEM.lock() {
+        *slot = Some(item.clone());
+    }
     let app = app.clone();
     let _ = std::thread::Builder::new().name("update".into()).spawn(move || {
         std::thread::sleep(FIRST_CHECK_AFTER);
@@ -81,6 +86,14 @@ pub fn start(app: &AppHandle, item: MenuItem<Wry>) {
             std::thread::sleep(CHECK_EVERY);
         }
     });
+}
+
+/// The Tools island's button: the same as clicking the tray item.
+pub fn click_from_ui(app: &AppHandle) {
+    let item = ITEM.lock().ok().and_then(|s| s.clone());
+    if let Some(item) = item {
+        click(app, item);
+    }
 }
 
 /// The tray item was clicked: install the available update, or check now if none is known.

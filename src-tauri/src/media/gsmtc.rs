@@ -14,11 +14,12 @@ use windows::{
         GlobalSystemMediaTransportControlsSessionMediaProperties as MediaProps,
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
     },
+    Media::MediaPlaybackAutoRepeatMode,
     Storage::Streams::DataReader,
     Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED},
 };
 
-use crate::media::model::{choose_session, extra_indices, session_keys, Brief, Cmd, MediaState, Other, FOCUS_KEY};
+use crate::media::model::{choose_session, extra_indices, session_keys, Brief, Cmd, MediaState, Other, Repeat, FOCUS_KEY};
 
 /// Stop re-trying the cover art fetch after this many polls for one track.
 const MAX_ART_TRIES: u32 = 25;
@@ -139,8 +140,28 @@ impl Reader {
             Cmd::Seek(ms) => session
                 .TryChangePlaybackPositionAsync(ms as i64 * 10_000)
                 .and_then(|op| op.get()),
-            // Shuffle, repeat and the player's own volume are VLC-only.
-            Cmd::SwitchSource | Cmd::ShowSystem | Cmd::Shuffle | Cmd::Repeat | Cmd::Volume(_) => return,
+            // Only when the session says it can (the buttons are only shown then).
+            Cmd::Shuffle => {
+                let m = modes(&session);
+                if !m.can_shuffle {
+                    return;
+                }
+                session.TryChangeShuffleActiveAsync(!m.shuffle).and_then(|op| op.get())
+            }
+            Cmd::Repeat => {
+                let m = modes(&session);
+                if !m.can_repeat {
+                    return;
+                }
+                let next = match m.repeat.next() {
+                    Repeat::Off => MediaPlaybackAutoRepeatMode::None,
+                    Repeat::All => MediaPlaybackAutoRepeatMode::List,
+                    Repeat::One => MediaPlaybackAutoRepeatMode::Track,
+                };
+                session.TryChangeAutoRepeatModeAsync(next).and_then(|op| op.get())
+            }
+            // The player's own volume and Stop are VLC-only.
+            Cmd::SwitchSource | Cmd::ShowSystem | Cmd::Volume(_) | Cmd::Stop => return,
         };
     }
 
@@ -188,6 +209,7 @@ impl Reader {
 
         let (position_ms, duration_ms) = timeline(&session, playing);
 
+        let modes = modes(&session);
         let mut state = MediaState {
             active: !title.is_empty() || !artist.is_empty(),
             title,
@@ -199,6 +221,10 @@ impl Reader {
             duration_ms,
             art: self.art.clone(),
             key: session_key,
+            shuffle: modes.shuffle,
+            repeat: modes.repeat,
+            can_shuffle: modes.can_shuffle,
+            can_repeat: modes.can_repeat,
             ..Default::default()
         };
         state.others = self.others(&rest, &state);
@@ -209,6 +235,37 @@ impl Reader {
         self.track_key.clear();
         self.art = None;
         self.art_tries = 0;
+    }
+}
+
+/// What a session says about shuffle and repeat: whether it can change them, and how they are now.
+#[derive(Default)]
+struct Modes {
+    can_shuffle: bool,
+    can_repeat: bool,
+    shuffle: bool,
+    repeat: Repeat,
+}
+
+fn modes(session: &Session) -> Modes {
+    let Ok(info) = session.GetPlaybackInfo() else {
+        return Modes::default();
+    };
+    let controls = info.Controls().ok();
+    Modes {
+        can_shuffle: controls.as_ref().and_then(|c| c.IsShuffleEnabled().ok()).unwrap_or(false),
+        can_repeat: controls.as_ref().and_then(|c| c.IsRepeatEnabled().ok()).unwrap_or(false),
+        shuffle: info.IsShuffleActive().ok().and_then(|r| r.Value().ok()).unwrap_or(false),
+        repeat: info
+            .AutoRepeatMode()
+            .ok()
+            .and_then(|r| r.Value().ok())
+            .map(|m| match m {
+                MediaPlaybackAutoRepeatMode::Track => Repeat::One,
+                MediaPlaybackAutoRepeatMode::List => Repeat::All,
+                _ => Repeat::Off,
+            })
+            .unwrap_or(Repeat::Off),
     }
 }
 

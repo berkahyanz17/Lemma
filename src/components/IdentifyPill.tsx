@@ -9,14 +9,14 @@ import logo from "../assets/lemma-lemon.png";
 export function identifyView(s: IdentifyState): keyof typeof IDENTIFY_SIZE {
   if (s.phase === "match") return s.prompt ? "question" : "result";
   if (s.phase === "nomatch" || s.phase === "error" || s.phase === "nokey" || s.message) return "text";
-  return "dot";
+  return "tools";
 }
 
 /** How long a press has to last to count as a long press (auto mode). Keep in step with the ring fill in identify.css. */
 const HOLD_MS = 500;
 
-/** The round Lemma-logo button: tap = identify once, hold = auto mode. */
-export function IdentifyDot({ state }: { state: IdentifyState }) {
+/** The round Identify button (a sound wave and a note, not the logo): tap = identify once, hold = auto mode. */
+export function IdentifyDot({ state, tip }: { state: IdentifyState; tip: string }) {
   const root = useRef<HTMLButtonElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const held = useRef(false);
@@ -67,7 +67,7 @@ export function IdentifyDot({ state }: { state: IdentifyState }) {
           void (busy || state.auto ? call("identify_stop") : call("identify_start", { auto: false }));
         }
       }}
-      title={busy ? "Listening... tap to cancel" : state.auto ? "Auto identify is on: tap to stop" : "Tap to identify, hold for auto"}
+      data-tip={tip}
       aria-label="Identify the song that is playing"
     >
       <span className="id-ring r1" />
@@ -79,7 +79,11 @@ export function IdentifyDot({ state }: { state: IdentifyState }) {
         </svg>
       )}
       <span className="id-fill" />
-      <img className="id-logo" src={logo} alt="" draggable={false} />
+      <svg className="id-logo" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M3 10v4M6.5 7v10M10 9.5v5" />
+        <path d="M18 14.5V5l3.5-1" />
+        <circle cx="15.7" cy="15" r="2.3" fill="currentColor" />
+      </svg>
       {state.auto && <span className="id-auto">AUTO</span>}
     </button>
   );

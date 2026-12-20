@@ -26,6 +26,15 @@ impl Repeat {
         }
     }
 
+    /// The next state when the button is pressed: off, playlist, one track, off...
+    pub fn next(self) -> Self {
+        match self {
+            Repeat::Off => Repeat::All,
+            Repeat::All => Repeat::One,
+            Repeat::One => Repeat::Off,
+        }
+    }
+
     pub fn from_flags(looping: bool, repeating: bool) -> Self {
         if repeating {
             Repeat::One
@@ -137,6 +146,9 @@ pub struct MediaState {
     /// player's own volume in percent (100 = VLC's normal full volume, up to 200).
     pub shuffle: bool,
     pub repeat: Repeat,
+    /// The player offers shuffle / repeat (VLC always; a Windows session only when it says so).
+    pub can_shuffle: bool,
+    pub can_repeat: bool,
     pub volume: u8,
     /// VLC only: display names of the next few playlist tracks ("Up next"), empty when unknown.
     pub up_next: Vec<String>,
@@ -182,6 +194,8 @@ impl MediaState {
             sources,
             shuffle,
             repeat,
+            can_shuffle,
+            can_repeat,
             volume,
             up_next,
             others,
@@ -193,6 +207,8 @@ impl MediaState {
             && *sources == other.sources
             && *shuffle == other.shuffle
             && *repeat == other.repeat
+            && *can_shuffle == other.can_shuffle
+            && *can_repeat == other.can_repeat
             && *volume == other.volume
             && *up_next == other.up_next
             && *others == other.others
@@ -219,6 +235,8 @@ pub enum Cmd {
     Shuffle,
     Repeat,
     Volume(i32),
+    /// VLC only: stop playback (the track goes back to its start).
+    Stop,
     /// Show the other player (handled by the media thread, not by the players).
     SwitchSource,
     /// Show the Windows media session (not VLC), handled by the media thread.

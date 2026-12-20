@@ -46,6 +46,18 @@ impl MediaHandle {
         self.state.lock().map(|s| (s.app.clone(), s.volume)).unwrap_or_default()
     }
 
+    /// The track on screen as a song to save (`None` when nothing is playing).
+    pub fn current_song(&self) -> Option<Song> {
+        let s = self.state.lock().ok()?;
+        s.active.then(|| Song {
+            title: s.title.clone(),
+            artist: s.artist.clone(),
+            duration_s: s.duration_ms / 1000,
+            album: s.album.clone(),
+            cover: s.art.as_deref().and_then(crate::download::tags::cover_from_data_url),
+        })
+    }
+
     /// Title, artist and local file of the track on screen, or `None` when nothing is playing.
     pub fn track(&self) -> Option<(String, String, Option<std::path::PathBuf>)> {
         let s = self.state.lock().ok()?;
