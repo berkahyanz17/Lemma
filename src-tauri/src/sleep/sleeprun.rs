@@ -137,7 +137,7 @@ fn begin_fade(app: &AppHandle) {
 fn finish(app: &AppHandle) {
     let handle = app.state::<MediaHandle>();
     if handle.playing() {
-        handle.send(Cmd::PlayPause);
+        handle.send(Cmd::Toggle);
     }
     // Let the pause take effect before the volume comes back, or the last second would be loud.
     std::thread::sleep(Duration::from_millis(1500));
