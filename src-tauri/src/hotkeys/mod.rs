@@ -3,7 +3,7 @@
 //! ones are active.
 
 pub mod commands;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub mod hotkeyrun;
 
 use std::collections::BTreeMap;

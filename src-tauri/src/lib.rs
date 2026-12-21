@@ -19,10 +19,22 @@ mod viz;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     shell::crash::install();
+    // `lemma --hotkey N` (a GNOME shortcut on Linux): hand the key to the running copy and leave.
+    if let Some(id) = shell::startup::hotkey_arg(std::env::args()) {
+        shell::startup::forward_hotkey(id);
+        return;
+    }
+    // GNOME on Wayland has no always-on-top or free window placement for normal windows: run
+    // through XWayland, where the overlay behaves like on X11.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("GDK_BACKEND").is_none() && std::env::var_os("DISPLAY").is_some() {
+        std::env::set_var("GDK_BACKEND", "x11");
+    }
     // A second copy would draw a second island on top of the first.
     let Some(_instance_lock) = shell::startup::single_instance() else {
         return;
     };
+    shell::startup::serve(&_instance_lock, platform::push_hotkey);
     // Started by the login entry: the taskbar may not exist yet, so give the desktop a moment.
     let at_login = shell::startup::started_at_login(std::env::args());
     if at_login {
@@ -43,7 +55,7 @@ pub fn run() {
             identify::indexrun::start(app.handle());
             shell::overlay::setup(app)?;
             // After the tray exists: hotkeys use its items.
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             hotkeys::hotkeyrun::start(app.handle());
             Ok(())
         })

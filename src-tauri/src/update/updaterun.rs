@@ -131,8 +131,10 @@ pub fn click(app: &AppHandle, item: MenuItem<Wry>) {
 fn install(app: &AppHandle, item: &MenuItem<Wry>, release: &Release) {
     let restore = format!("Update to v{} (click to install)", release.version);
     let repo = updater::repo_or_default(app.state::<Settings>().get().update_repo.as_deref());
-    let Some(url) = &release.installer_url else {
-        // No installer attached to the release: show the release page instead.
+    // Only Windows can run the .exe installer; elsewhere the release page is shown (the .deb is there).
+    let installer = if cfg!(windows) { release.installer_url.as_ref() } else { None };
+    let Some(url) = installer else {
+        // No installer for this system: show the release page instead.
         note("release has no installer; opening its page");
         crate::shell::startup::open_url(&release.page_url);
         return;

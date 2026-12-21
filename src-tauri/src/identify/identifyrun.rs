@@ -122,17 +122,10 @@ fn idle_later(app: &AppHandle, gen: u64, after: Duration) {
         });
 }
 
-#[cfg(windows)]
 fn record(app: &AppHandle, gen: u64) -> Result<(Vec<f32>, usize, u32), String> {
-    crate::platform::win::wasapi::record(LISTEN_SECS, &|| cancelled(gen), |l| {
+    crate::platform::record(LISTEN_SECS, &|| cancelled(gen), |l| {
         let _ = app.emit("identify://level", l);
     })
-    .map_err(|e| e.to_string())
-}
-
-#[cfg(not(windows))]
-fn record(_app: &AppHandle, _gen: u64) -> Result<(Vec<f32>, usize, u32), String> {
-    Err("listening to the system audio needs Windows".into())
 }
 
 /// One listening and one question to AcoustID. Sets the phases; the caller decides what comes after.

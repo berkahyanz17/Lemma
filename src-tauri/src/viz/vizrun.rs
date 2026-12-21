@@ -15,23 +15,18 @@ pub fn set_viz(on: bool) {
     WANTED.store(on, Ordering::Relaxed);
 }
 
-/// Start the capture thread (Windows only; elsewhere the UI keeps its decorative animation).
+/// Start the capture thread (Windows: WASAPI loopback, Linux: parec; elsewhere the UI keeps its decorative animation).
 pub fn start(app: &AppHandle) {
-    #[cfg(windows)]
-    {
-        let app = app.clone();
-        let _ = std::thread::Builder::new()
-            .name("viz".into())
-            .spawn(move || {
-                crate::platform::win::wasapi::capture(
-                    || WANTED.load(Ordering::Relaxed) && app.state::<Settings>().get().visualizer,
-                    |bands| {
-                        let _ = app.emit("viz://bands", bands);
-                    },
-                    |msg| crate::shell::crash::append(msg),
-                );
-            });
-    }
-    #[cfg(not(windows))]
-    let _ = app;
+    let app = app.clone();
+    let _ = std::thread::Builder::new()
+        .name("viz".into())
+        .spawn(move || {
+            crate::platform::capture(
+                || WANTED.load(Ordering::Relaxed) && app.state::<Settings>().get().visualizer,
+                |bands| {
+                    let _ = app.emit("viz://bands", bands);
+                },
+                |msg| crate::shell::crash::append(msg),
+            );
+        });
 }

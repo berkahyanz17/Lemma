@@ -1,12 +1,15 @@
 # Lemma
 
-A dynamic-island style media overlay for Windows. Tauri 2 (Rust) + React + TypeScript + Motion.
+A dynamic-island style media overlay for Windows and Linux (Debian/Ubuntu). Tauri 2 (Rust) + React + TypeScript + Motion.
 
 [![Download Lemma for Windows](https://img.shields.io/badge/Download-Lemma%20for%20Windows-f5c518?style=for-the-badge&logo=windows&logoColor=black)](https://github.com/berkahyanz17/Lemma/releases/latest/download/Lemma-latest.exe)
+[![Download Lemma for Linux](https://img.shields.io/badge/Download-Lemma%20for%20Linux-f5c518?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/berkahyanz17/Lemma/releases/latest/download/Lemma-latest.deb)
 [![Latest version](https://img.shields.io/github/v/release/berkahyanz17/Lemma?style=for-the-badge&label=latest&color=333)](https://github.com/berkahyanz17/Lemma/releases/latest)
 
-The button downloads the newest installer directly (no account needed). Windows SmartScreen shows "unknown
-publisher" once because the installer isn't code-signed: More info > Run anyway.
+Each button downloads the newest build directly (no account needed).
+
+- **Windows:** run the installer. SmartScreen shows "unknown publisher" once because it isn't code-signed: More info > Run anyway.
+- **Linux (Debian/Ubuntu):** `sudo apt install ./Lemma-latest.deb`. GNOME also needs the AppIndicator extension for the tray icon; see "Linux" below.
 
 > Lemma was called Island before. On first start it moves your old `%APPDATA%\island` folder (settings, VLC
 > password, lyrics and cover caches) to `%APPDATA%\lemma`, and an "Island" start-with-Windows entry is replaced by
@@ -531,7 +534,22 @@ Notes:
 
 - **Update 36 (done): code structure refactor** (Windows-only code behind `platform/`, log cleanup).
 - **Update 37 (done): own song identifier** (library landmarks plus optional Gemini guess).
-- **Update 38: Linux version.** Planned, details in CLAUDE.md.
+- **Update 38 (done): Linux version** (Debian/Ubuntu `.deb`, see "Linux").
+- Later: native Wayland, then 1.0.
+
+## Linux (Update 38)
+
+A `.deb` is built next to the Windows installer on every release (`Lemma-latest.deb`). Install with `sudo apt install ./Lemma-latest.deb`; it pulls `libayatana-appindicator3-1`, `pulseaudio-utils` (`parec`, `pactl`), `zenity` and `xdg-utils`.
+
+- **Session:** Lemma runs through XWayland (`GDK_BACKEND=x11` is set for you) so the always-on-top pill can be placed. Native Wayland is a later update.
+- **Media:** every MPRIS player on the session bus (Spotify, Firefox, Chromium, Rhythmbox, mpv with mpris...) appears like a Windows session, with shuffle, repeat and seek. VLC is read through its HTTP interface as on Windows (MPRIS VLC is skipped).
+- **Equalizer and Identify:** `parec` on the default output's monitor. Volume keys and the wheel use `pactl`.
+- **Tray:** needs an AppIndicator. GNOME has none by default: install the "AppIndicator and KStatusNotifierItem Support" extension.
+- **Hotkeys:** written as GNOME custom shortcuts named "Lemma hotkey N" (command `lemma --hotkey N`, forwarded to the running Lemma over the loopback port). They are rewritten at every start and show up in Settings > Keyboard > Custom shortcuts. Other desktops: no hotkeys yet.
+- **Start at login:** `~/.config/autostart/lemma.desktop`.
+- **Updates:** "Check for updates" opens the release page (install the new `.deb` by hand).
+- **yt-dlp:** the standalone `yt-dlp_linux` build is downloaded to `~/.local/share/lemma/tools/yt-dlp` and checked against the release checksums.
+- Not detected on Linux: full-screen apps (the island stays on top).
 
 ## Crashes
 

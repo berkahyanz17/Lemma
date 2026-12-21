@@ -1,7 +1,7 @@
 [package]
 name = "lemma"
 version = "0.1.0"
-description = "Dynamic-island style media overlay for Windows"
+description = "Dynamic-island style media overlay for Windows and Linux"
 edition = "2021"
 rust-version = "1.77.2"
 
@@ -42,6 +42,10 @@ windows = { version = "0.61", features = [
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
+
+# Linux (Update 38): MPRIS (the media players on the session bus) over D-Bus. Pure Rust, blocking API.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5"
 
 [profile.release]
 opt-level = "s"

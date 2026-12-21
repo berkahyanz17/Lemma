@@ -1,10 +1,11 @@
-# Lemma: current state (v0.37)
+# Lemma: current state (v0.38)
 
 Windows "dynamic island" media overlay. Tauri 2 (Rust + WebView2), React 19 + TypeScript + Vite + Motion.
 Repo: github.com/berkahyanz17/Lemma. CI publishes a release on every push to `main` (version = `VERSION` + run number).
 
 ## What it does
 
+- Linux (v0.38): `platform/linux/{mpris,audio,sys,autostart,gnome}.rs` (zbus MPRIS, parec, pactl, autostart .desktop, GNOME custom shortcuts via gsettings), `lemma --hotkey N` forwarded over the loopback port, `.deb` CI job, per-OS yt-dlp asset.
 - Identifier (v0.37): `identify/landmark.rs` + `lmkstore.rs` + `indexer.rs` + `indexrun.rs` learn VLC playlist and Downloaded songs (landmark hashes in `%APPDATA%\lemma\landmarks`), match a 15 s loopback clip from any point; fallback AcoustID, then optional Gemini guess (`gemini.rs`, own key `geminiKey`, shown as AI guess).
 - Refactor (v0.36): `platform/` (facade + `win/` gsmtc, wasapi, win32, volume + `other/demo.rs`) holds all OS code; `shell/log.rs` is the only log writer (`Log` enum, UTC time stamps, rolls to `.log.1`).
 - Fixes (v0.35): Tools volume buttons act like the wheel (short hint), autostart hardened (`--autostart`, StartupApproved cleared, 8 s login delay, `startup.log`), Tools island has a lyric timing strip and two-line captions, media state stored every poll (full-screen lyrics in sync), tray cut to system rows (group "Lemma": Look island, Click-through, Stop).

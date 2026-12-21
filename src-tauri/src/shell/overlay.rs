@@ -782,8 +782,8 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     )?;
     let autostart = check(
         "autostart",
-        "Start with Windows",
-        cfg!(windows),
+        if cfg!(windows) { "Start with Windows" } else { "Start at login" },
+        cfg!(any(windows, target_os = "linux")),
         crate::shell::startup::autostart_enabled(),
         None,
     )?;

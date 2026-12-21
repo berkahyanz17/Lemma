@@ -12,7 +12,10 @@ use std::time::{Duration, Instant};
 
 use crate::download::sha256;
 
-pub const EXE: &str = "yt-dlp.exe";
+/// The tool's file name in `tools` ...
+pub const EXE: &str = if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp" };
+/// ... and the release asset it is downloaded from (the standalone build for this system).
+pub const ASSET: &str = if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp_linux" };
 pub const RELEASE_BASE: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
 const SUMS: &str = "SHA2-256SUMS";
 const MAX_EXE_BYTES: u64 = 120 * 1024 * 1024;
@@ -292,8 +295,8 @@ pub fn install(tools: &Path, base: &str) -> Result<PathBuf, String> {
         .into();
     let sums = String::from_utf8_lossy(&get_bytes(&agent, &format!("{base}/{SUMS}"), 1 << 20)?)
         .into_owned();
-    let want = expected_hash(&sums, EXE).ok_or("the release has no checksum for yt-dlp.exe")?;
-    let exe = get_bytes(&agent, &format!("{base}/{EXE}"), MAX_EXE_BYTES)?;
+    let want = expected_hash(&sums, ASSET).ok_or("the release has no checksum for the yt-dlp download")?;
+    let exe = get_bytes(&agent, &format!("{base}/{ASSET}"), MAX_EXE_BYTES)?;
     let got = sha256::hex(&exe);
     if got != want {
         return Err("yt-dlp download failed its checksum; not installed".into());
@@ -302,6 +305,11 @@ pub fn install(tools: &Path, base: &str) -> Result<PathBuf, String> {
     let tmp = tools.join(format!("{EXE}.part"));
     let dest = tools.join(EXE);
     fs::write(&tmp, &exe).map_err(|e| format!("can't write {}: {e}", tmp.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755));
+    }
     fs::rename(&tmp, &dest).map_err(|e| format!("can't install {}: {e}", dest.display()))?;
     Ok(dest)
 }
@@ -518,25 +526,27 @@ mod tests {
     #[test]
     fn install_verifies_checksum() {
         let exe = b"MZ fake exe bytes".to_vec();
-        let good = format!("{}  {EXE}\n", sha256::hex(&exe));
+        let good = format!("{}  {ASSET}\n", sha256::hex(&exe));
+        let asset_path: &'static str = Box::leak(format!("/{ASSET}").into_boxed_str());
         let base = serve(vec![
-            ("/yt-dlp.exe", exe.clone()),
+            (asset_path, exe.clone()),
             ("/SHA2-256SUMS", good.into_bytes()),
         ]);
         let d = scratch("install");
         let path = install(&d.join("tools"), &base).unwrap();
         assert_eq!(fs::read(&path).unwrap(), exe);
-        assert!(!d.join("tools").join("yt-dlp.exe.part").exists());
+        assert!(!d.join("tools").join(format!("{EXE}.part")).exists());
 
-        let bad = format!("{}  {EXE}\n", "0".repeat(64));
+        let bad = format!("{}  {ASSET}\n", "0".repeat(64));
+        let asset_path: &'static str = Box::leak(format!("/{ASSET}").into_boxed_str());
         let base = serve(vec![
-            ("/yt-dlp.exe", exe),
+            (asset_path, exe),
             ("/SHA2-256SUMS", bad.into_bytes()),
         ]);
         let d2 = scratch("install-bad");
         let err = install(&d2.join("tools"), &base).unwrap_err();
         assert!(err.contains("checksum"), "{err}");
-        assert!(!d2.join("tools").join("yt-dlp.exe").exists());
+        assert!(!d2.join("tools").join(EXE).exists());
 
         let base = serve(vec![]);
         assert!(install(&d2.join("tools"), &base).is_err());

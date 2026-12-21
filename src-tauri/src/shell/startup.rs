@@ -88,7 +88,10 @@ pub fn refresh_autostart() {
 }
 
 #[cfg(not(windows))]
-pub fn refresh_autostart() {}
+pub fn refresh_autostart() {
+    #[cfg(target_os = "linux")]
+    crate::platform::linux::autostart::refresh();
+}
 
 /// Turn "start with Windows" on or off. Returns whether the change worked.
 #[cfg(windows)]
@@ -120,12 +123,27 @@ pub fn set_autostart(on: bool) -> bool {
 
 #[cfg(not(windows))]
 pub fn autostart_enabled() -> bool {
-    false
+    #[cfg(target_os = "linux")]
+    {
+        crate::platform::linux::autostart::enabled()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
 }
 
 #[cfg(not(windows))]
-pub fn set_autostart(_on: bool) -> bool {
-    false
+pub fn set_autostart(on: bool) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        crate::platform::linux::autostart::set(on)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = on;
+        false
+    }
 }
 
 /// Windows' folder picker, shown through PowerShell (no extra crate). It blocks until the person
@@ -152,8 +170,31 @@ pub fn pick_folder() -> Option<std::path::PathBuf> {
     (!text.is_empty()).then(|| std::path::PathBuf::from(text))
 }
 
+/// The desktop's own folder picker: zenity (GNOME) or kdialog (KDE). Blocks until closed.
 #[cfg(not(windows))]
 pub fn pick_folder() -> Option<std::path::PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        let tries: [(&str, &[&str]); 2] = [
+            (
+                "zenity",
+                &["--file-selection", "--directory", "--title=Choose the folder for your music library"],
+            ),
+            ("kdialog", &["--getexistingdirectory", "."]),
+        ];
+        for (program, args) in tries {
+            if let Ok(out) = std::process::Command::new(program).args(args).output() {
+                let text = String::from_utf8_lossy(&out.stdout);
+                let text = text.trim();
+                if out.status.success() && !text.is_empty() {
+                    return Some(std::path::PathBuf::from(text));
+                }
+                if out.status.code() == Some(1) {
+                    return None; // the person cancelled
+                }
+            }
+        }
+    }
     None
 }
 
@@ -183,10 +224,77 @@ pub fn open_url(url: &str) {
 }
 
 #[cfg(not(windows))]
-pub fn open_url(_url: &str) {}
+pub fn open_url(url: &str) {
+    #[cfg(target_os = "linux")]
+    if url.starts_with("https://") || url.starts_with("http://") {
+        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = url;
+}
 
 #[cfg(not(windows))]
-pub fn open_folder(_dir: &std::path::Path) {}
+pub fn open_folder(dir: &std::path::Path) {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = std::fs::create_dir_all(dir);
+        let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = dir;
+}
+
+/// `--hotkey N` on the command line: a GNOME shortcut started this copy (Linux), N is the number.
+pub fn hotkey_arg(args: impl IntoIterator<Item = String>) -> Option<i32> {
+    let mut it = args.into_iter();
+    while let Some(a) = it.next() {
+        if a == "--hotkey" {
+            return it.next()?.parse().ok();
+        }
+    }
+    None
+}
+
+fn message(id: i32) -> String {
+    format!("hotkey {id}\n")
+}
+
+fn parse_message(line: &str) -> Option<i32> {
+    line.trim().strip_prefix("hotkey ")?.trim().parse().ok()
+}
+
+/// Tell the running Lemma that hotkey `id` was pressed. False when none is running.
+pub fn forward_hotkey(id: i32) -> bool {
+    forward_to(LOCK_PORT, id)
+}
+
+fn forward_to(port: u16, id: i32) -> bool {
+    use std::io::Write;
+    std::net::TcpStream::connect(("127.0.0.1", port))
+        .and_then(|mut s| s.write_all(message(id).as_bytes()))
+        .is_ok()
+}
+
+/// Answer `forward_hotkey` calls on the single-instance port: each "hotkey N" line goes to `on_hotkey`.
+pub fn serve(listener: &TcpListener, on_hotkey: impl Fn(i32) + Send + 'static) {
+    use std::io::{BufRead, BufReader};
+    let Ok(listener) = listener.try_clone() else {
+        return;
+    };
+    let _ = std::thread::Builder::new()
+        .name("instance".into())
+        .spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+                let mut line = String::new();
+                if BufReader::new(stream).read_line(&mut line).is_ok() {
+                    if let Some(id) = parse_message(&line) {
+                        on_hotkey(id);
+                    }
+                }
+            }
+        });
+}
 
 #[cfg(test)]
 mod tests {
@@ -206,6 +314,31 @@ mod tests {
     fn run_value_is_quoted_for_paths_with_spaces() {
         let v = run_value(std::path::Path::new(r"C:\Program Files\Lemma\lemma.exe"));
         assert_eq!(v, "\"C:\\Program Files\\Lemma\\lemma.exe\" --autostart");
+    }
+
+    #[test]
+    fn a_hotkey_number_travels_from_the_second_copy_to_the_first() {
+        let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(hotkey_arg(args(&["lemma", "--hotkey", "12"])), Some(12));
+        assert_eq!(hotkey_arg(args(&["lemma", "--hotkey"])), None);
+        assert_eq!(hotkey_arg(args(&["lemma", "--hotkey", "x"])), None);
+        assert_eq!(hotkey_arg(args(&["lemma"])), None);
+        assert_eq!(parse_message(&message(7)), Some(7));
+        assert_eq!(parse_message("nonsense"), None);
+
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (tx, rx) = std::sync::mpsc::channel();
+        serve(&listener, move |id| {
+            let _ = tx.send(id);
+        });
+        assert!(forward_to(port, 5));
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(3)).unwrap(), 5);
+        // Junk is ignored and does not stop the listener.
+        use std::io::Write;
+        let _ = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap().write_all(b"junk\n");
+        assert!(forward_to(port, 9));
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(3)).unwrap(), 9);
     }
 
     #[test]
