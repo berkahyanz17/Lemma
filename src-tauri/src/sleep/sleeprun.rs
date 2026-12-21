@@ -25,14 +25,7 @@ fn file() -> Option<std::path::PathBuf> {
 }
 
 fn system_get() -> Option<f32> {
-    #[cfg(windows)]
-    {
-        super::volume::get()
-    }
-    #[cfg(not(windows))]
-    {
-        None
-    }
+    crate::platform::system_volume()
 }
 
 fn set_volume(app: &AppHandle, target: Target, level: f32) {
@@ -41,10 +34,7 @@ fn set_volume(app: &AppHandle, target: Target, level: f32) {
         Target::Vlc => app
             .state::<MediaHandle>()
             .send(Cmd::SetVolume((level * 256.0).round() as i32)),
-        Target::System => {
-            #[cfg(windows)]
-            super::volume::set(level);
-        }
+        Target::System => crate::platform::set_system_volume(level),
     }
 }
 

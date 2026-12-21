@@ -69,10 +69,7 @@ pub fn volume_hint_done(app: AppHandle) {
 /// Mouse wheel over the island: change the system volume by `steps` notches.
 #[tauri::command]
 pub fn volume_step(steps: i32) {
-    #[cfg(windows)]
-    crate::shell::win32::volume_keys(steps);
-    #[cfg(not(windows))]
-    let _ = steps;
+    crate::platform::volume_keys(steps);
 }
 
 /// The overlay normally never takes focus, so clicking it can't steal it from a game or editor.
@@ -82,7 +79,7 @@ pub fn set_focusable(window: WebviewWindow, state: State<'_, OverlayState>, on: 
     state.panel_open.store(on, Ordering::Relaxed);
     #[cfg(windows)]
     if let Ok(hwnd) = window.hwnd() {
-        crate::shell::win32::set_focusable(hwnd.0 as isize, on);
+        crate::platform::win::win32::set_focusable(hwnd.0 as isize, on);
     }
     if on {
         let _ = window.set_focus();
@@ -125,7 +122,7 @@ pub fn setup(app: &tauri::App) -> tauri::Result<()> {
 
     #[cfg(windows)]
     if let Ok(hwnd) = window.hwnd() {
-        crate::shell::win32::apply_overlay_styles(hwnd.0 as isize);
+        crate::platform::win::win32::apply_overlay_styles(hwnd.0 as isize);
     }
 
     // Start fully click-through; the watcher thread opens it up over the pill.
@@ -202,7 +199,7 @@ fn cursor_local(
     _window: &WebviewWindow,
     hwnd: Option<isize>,
 ) -> Option<(f64, f64)> {
-    crate::shell::win32::cursor_in_window(hwnd?)
+    crate::platform::win::win32::cursor_in_window(hwnd?)
 }
 
 #[cfg(not(windows))]
@@ -247,14 +244,9 @@ fn spawn_watcher(app: AppHandle, window: WebviewWindow) {
                     place(&app, &window); // handles monitor / DPI / resolution changes
                 }
 
-                #[cfg(windows)]
                 if last_fs.elapsed() >= FULLSCREEN_CHECK_EVERY {
                     last_fs = Instant::now();
-                    fullscreen = crate::shell::win32::fullscreen_app_running();
-                }
-                #[cfg(not(windows))]
-                {
-                    let _ = (&mut last_fs, &mut fullscreen);
+                    fullscreen = crate::platform::fullscreen_app_running();
                 }
 
                 let want_visible = !fullscreen && !state.user_hidden.load(Ordering::Relaxed);
@@ -446,12 +438,17 @@ pub fn wake(app: &AppHandle) {
 
 /// Show a short message on the island (the UI shows it for a few seconds), even if it was hidden.
 pub fn flash(app: &AppHandle, title: &str, detail: &str) {
+    flash_for(app, title, detail, None);
+}
+
+/// Like `flash`, but stays only `ms` milliseconds (the usual message stays 6 s).
+pub fn flash_for(app: &AppHandle, title: &str, detail: &str, ms: Option<u32>) {
     app.state::<OverlayState>()
         .user_hidden
         .store(false, Ordering::Relaxed);
     let _ = app.emit(
         "lemma://message",
-        serde_json::json!({ "title": title, "detail": detail }),
+        serde_json::json!({ "title": title, "detail": detail, "ms": ms }),
     );
 }
 
@@ -516,9 +513,7 @@ pub fn tools_run(app: AppHandle, id: String) {
                 .name("tools-save".into())
                 .spawn(move || {
                     let note = |msg: String| {
-                        if let Some(dir) = crate::shell::paths::app_dir() {
-                            crate::lyrics::lrc::append_log(&dir.join("downloads.log"), &msg);
-                        }
+                        crate::shell::log::write(crate::shell::log::Log::Downloads, &msg);
                     };
                     crate::download::downloadrun::save_song(&app, &song, &note);
                 });
@@ -632,7 +627,7 @@ pub fn run_action(app: &AppHandle, action: Action) {
             if source == "VLC" {
                 handle.send(Cmd::Volume(steps));
                 let now = (i32::from(volume) + steps * 5).clamp(0, 200);
-                flash(app, "VLC volume", &format!("{now}%"));
+                flash_for(app, "VLC volume", &format!("{now}%"), Some(1200));
             } else {
                 volume_step(steps);
             }
@@ -699,27 +694,9 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let identify_song = plain("identify-song", "Identify song".into(), None)?;
     // Appearance
     // Control
-    let volume_up = plain("volume-up", "Volume up".into(), Some(Action::VolumeUp))?;
-    let volume_down = plain(
-        "volume-down",
-        "Volume down".into(),
-        Some(Action::VolumeDown),
-    )?;
     let stop = plain("stop", "Stop (VLC)".into(), Some(Action::Stop))?;
-    let shuffle = plain("shuffle", "Shuffle (VLC)".into(), Some(Action::Shuffle))?;
-    let repeat = plain(
-        "repeat",
-        "Repeat: off / all / one (VLC)".into(),
-        Some(Action::Repeat),
-    )?;
     // Lyrics timing
     // Lyrics and covers
-    let fix_song = plain("fix-song", "Fix this song...".into(), None)?;
-    let name_file = plain(
-        "name-file",
-        "Name this file from its sound (VLC)".into(),
-        None,
-    )?;
     let fetch_lyrics = plain("batch-lyrics", Job::Lyrics.idle_text().into(), None)?;
     let fetch_covers = plain("batch-covers", Job::Covers.idle_text().into(), None)?;
     // Music library
@@ -749,13 +726,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         }
         Ok(item)
     };
-    let clock = check(
-        "clock",
-        "Clock in the small island",
-        true,
-        config.clock,
-        None,
-    )?;
+    let clock = check("clock", "Clock in the small island", true, config.clock, None)?;
     let queue = check(
         "queue-island",
         "Look island",
@@ -827,39 +798,14 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     )?;
     crate::update::updaterun::start(&handle, update.clone());
 
-    // One level of groups, no nesting. Order: Appearance, Control, Lyrics and covers, Music library,
+    // One level of groups, no nesting. Order: Lemma (Look island, Click-through, Stop), Lyrics and covers, Music library,
     // System. Rows that have both an island button and a hotkey are not here (Update 33).
-    let appearance = Submenu::with_items(
-        app,
-        "Appearance",
-        true,
-        &[
-            &queue,
-            &identify_island,
-            &clock,
-            &up_next,
-            &click_through,
-            &viz,
-        ],
-    )?;
-    let control = Submenu::with_items(
-        app,
-        "Control",
-        true,
-        &[&volume_up, &volume_down, &stop, &shuffle, &repeat],
-    )?;
+    let controls = Submenu::with_items(app, "Lemma", true, &[&queue, &click_through, &stop])?;
     let lyrics_covers = Submenu::with_items(
         app,
         "Lyrics and covers",
         true,
-        &[
-            &lyrics,
-            &covers,
-            &fix_song,
-            &name_file,
-            &fetch_lyrics,
-            &fetch_covers,
-        ],
+        &[&lyrics, &covers, &fetch_lyrics, &fetch_covers],
     )?;
     let music = Submenu::with_items(
         app,
@@ -874,8 +820,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
             &toggle,
             &identify_song,
             &PredefinedMenuItem::separator(app)?,
-            &appearance,
-            &control,
+            &controls,
             &lyrics_covers,
             &music,
             &system,
@@ -949,11 +894,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                         mark_theme(&app.state::<TrayHandles>(), c.theme);
                     }
                 }
-                "volume-up" => run_action(app, Action::VolumeUp),
-                "volume-down" => run_action(app, Action::VolumeDown),
                 "stop" => run_action(app, Action::Stop),
-                "shuffle" => run_action(app, Action::Shuffle),
-                "repeat" => run_action(app, Action::Repeat),
                 "batch-lyrics" => {
                     crate::library::batchrun::toggle(
                         app,
@@ -970,15 +911,13 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                         fetch_lyrics.clone(),
                     );
                 }
-                "name-file" => crate::fingerprint::fingerprintrun::name_current(app),
-                "vlc-setup" | "library-folder" | "fix-song" | "identify-setup" => {
+                "vlc-setup" | "library-folder" | "identify-setup" => {
                     // Make sure the island is on screen, then ask the UI to open the form.
                     app.state::<OverlayState>()
                         .user_hidden
                         .store(false, Ordering::Relaxed);
                     let kind = match event.id.as_ref() {
                         "vlc-setup" => "vlc",
-                        "fix-song" => "fix",
                         "identify-setup" => "identify",
                         _ => "library",
                     };

@@ -1,24 +1,8 @@
 //! Crash diagnostics. The release build hides the console, so a panic on a worker thread
 //! used to be invisible. This writes it to `%APPDATA%\lemma\crash.log` (std only).
 
-use std::io::Write;
-
 pub fn append(text: &str) {
-    let Some(dir) = crate::shell::paths::app_dir() else {
-        return;
-    };
-    let _ = std::fs::create_dir_all(&dir);
-    if let Ok(mut f) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(dir.join("crash.log"))
-    {
-        let secs = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let _ = writeln!(f, "[unix {secs}] {text}");
-    }
+    crate::shell::log::write(crate::shell::log::Log::Crash, text);
 }
 
 /// Log every panic (any thread) with its location and thread name, then keep the default behaviour.

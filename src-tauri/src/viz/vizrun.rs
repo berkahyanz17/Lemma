@@ -23,7 +23,7 @@ pub fn start(app: &AppHandle) {
         let _ = std::thread::Builder::new()
             .name("viz".into())
             .spawn(move || {
-                crate::viz::wasapi::capture(
+                crate::platform::win::wasapi::capture(
                     || WANTED.load(Ordering::Relaxed) && app.state::<Settings>().get().visualizer,
                     |bands| {
                         let _ = app.emit("viz://bands", bands);

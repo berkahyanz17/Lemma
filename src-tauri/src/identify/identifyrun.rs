@@ -2,6 +2,7 @@
 //! phase back as `identify://state` events (and loudness as `identify://level` while listening).
 //! One request at a time; starting or stopping bumps `GEN`, which cancels whatever was running.
 
+use crate::shell::log::{write, Log};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -13,7 +14,7 @@ use crate::download::ytdlp::Song;
 use crate::fingerprint::acoustid::{self, Fail, Found as Named};
 use crate::fingerprint::fingerprint;
 use crate::identify::pace::{self, Outcome};
-use crate::lyrics::lrc::append_log;
+use crate::identify::{gemini, landmark, lmkstore};
 use crate::media::MediaHandle;
 use crate::shell::settings::Settings;
 
@@ -47,8 +48,10 @@ pub struct Found {
     pub title: String,
     pub artist: String,
     pub album: String,
-    /// Always empty: AcoustID gives no cover (kept so the UI type is unchanged).
+    /// Always empty: none of the sources gives a cover (kept so the UI type is unchanged).
     pub art: Option<String>,
+    /// Where the answer came from: "library" (your own songs), "acoustid" or "guess" (Gemini).
+    pub source: &'static str,
 }
 
 impl Default for State {
@@ -90,12 +93,6 @@ fn cancelled(gen: u64) -> bool {
     GEN.load(Ordering::SeqCst) != gen
 }
 
-fn log(msg: &str) {
-    if let Some(dir) = crate::shell::paths::app_dir() {
-        append_log(&dir.join("identify.log"), msg);
-    }
-}
-
 /// Sleep up to `d`, waking early when cancelled. Returns false when it was cancelled.
 fn wait(gen: u64, d: Duration) -> bool {
     let end = Instant::now() + d;
@@ -127,7 +124,7 @@ fn idle_later(app: &AppHandle, gen: u64, after: Duration) {
 
 #[cfg(windows)]
 fn record(app: &AppHandle, gen: u64) -> Result<(Vec<f32>, usize, u32), String> {
-    crate::viz::wasapi::record(LISTEN_SECS, &|| cancelled(gen), |l| {
+    crate::platform::win::wasapi::record(LISTEN_SECS, &|| cancelled(gen), |l| {
         let _ = app.emit("identify://level", l);
     })
     .map_err(|e| e.to_string())
@@ -144,13 +141,16 @@ fn record(_app: &AppHandle, _gen: u64) -> Result<(Vec<f32>, usize, u32), String>
 /// middle of a song may not match. Every try writes the player, the position, the length and the
 /// best score to `identify.log`, so the first real results show what works.
 fn once(app: &AppHandle, gen: u64) -> Outcome {
-    let Some(key) = app.state::<Settings>().get().acoustid_key else {
+    let cfg = app.state::<Settings>().get();
+    let store = crate::shell::paths::app_dir().map(|d| d.join("landmarks"));
+    let learned = store.as_deref().map_or(0, lmkstore::count);
+    if learned == 0 && cfg.acoustid_key.is_none() && cfg.gemini_key.is_none() {
         set(app, |s| {
             s.phase = "nokey";
-            s.message = "Set up key".into();
+            s.message = "Set up Identify".into();
         });
         return Outcome::Blocked;
-    };
+    }
     set(app, |s| {
         s.phase = "listening";
         s.message.clear();
@@ -162,7 +162,7 @@ fn once(app: &AppHandle, gen: u64) -> Outcome {
     let (samples, channels, rate) = match record(app, gen) {
         Ok(r) => r,
         Err(e) => {
-            log(&format!("capture failed: {e}"));
+            write(Log::Identify, &format!("capture failed: {e}"));
             set(app, |s| {
                 s.phase = "error";
                 s.message = "Can't hear the PC audio".into();
@@ -174,7 +174,7 @@ fn once(app: &AppHandle, gen: u64) -> Outcome {
         return Outcome::Silent;
     }
     if crate::identify::wav::is_silent(&samples) {
-        log("nothing audible; nothing fingerprinted");
+        write(Log::Identify, "nothing audible; nothing fingerprinted");
         set(app, |s| {
             s.phase = "error";
             s.message = "Nothing playing".into();
@@ -190,85 +190,124 @@ fn once(app: &AppHandle, gen: u64) -> Outcome {
         }
     );
     if media.snapshot().0 != track {
-        log(&format!("{tag}: the song changed while listening"));
+        write(Log::Identify, &format!("{tag}: the song changed while listening"));
         set(app, |s| {
             s.phase = "error";
             s.message = "The song changed".into();
         });
         return Outcome::Failed;
     }
-    if length_s == 0 {
-        // AcoustID asks for the length of the whole recording, which only the player can tell us.
-        log(&format!("{tag}: the player gives no track length"));
+    set(app, |s| s.phase = "matching");
+
+    // 1. Your own library: works from any point of a song, nothing leaves the PC.
+    if let (Some(dir), true) = (&store, learned > 0) {
+        let mono = landmark::to_mono_8k(&samples, channels, rate);
+        let clip = landmark::hashes(&mono);
+        if let Some((song, best)) = lmkstore::find(dir, &clip) {
+            write(Log::Identify, &format!(
+                "{tag}: library match {} - {} ({} votes of {} landmarks, {learned} songs learned)",
+                song.artist, song.title, best.votes, clip.len()
+            ));
+            let m = Named {
+                title: song.title,
+                artist: song.artist,
+                album: String::new(),
+                score: 1.0,
+            };
+            return matched(app, m, "library", false);
+        }
+        write(Log::Identify, &format!("{tag}: not in the library ({learned} songs learned, {} landmarks)", clip.len()));
+    }
+
+    // 2. AcoustID: only whole-recording fingerprints, so it rarely knows a clip from mid-song.
+    let mut problem: Option<(String, Outcome)> = None;
+    if let Some(key) = cfg.acoustid_key.as_deref() {
+        if length_s == 0 {
+            write(Log::Identify, &format!("{tag}: AcoustID skipped, the player gives no track length"));
+        } else {
+            let pcm = crate::identify::wav::to_i16(&samples);
+            match fingerprint(&pcm, rate, channels as u32) {
+                Err(e) => write(Log::Identify, &format!("{tag}: {e}")),
+                Ok(print) => match acoustid::lookup_detail(acoustid::ENDPOINT, key, length_s, &print) {
+                    Ok((Some(m), score)) => {
+                        write(Log::Identify, &format!("{tag}: AcoustID match {} - {} (score {score:.2})", m.artist, m.title));
+                        let can_save = crate::library::downloaded_dir(cfg.library_root.as_deref()).is_some();
+                        return matched(app, m, "acoustid", can_save);
+                    }
+                    Ok((None, score)) => write(Log::Identify, &format!("{tag}: AcoustID no sure match (best score {score:.2})")),
+                    Err(Fail::Blocked(why)) => {
+                        write(Log::Identify, &format!("{tag}: AcoustID blocked: {why}"));
+                        problem = Some(("AcoustID refused the key".into(), Outcome::Blocked));
+                    }
+                    Err(Fail::Other(why)) => {
+                        write(Log::Identify, &format!("{tag}: AcoustID failed: {why}"));
+                        problem = Some(("Can't reach AcoustID".into(), Outcome::Failed));
+                    }
+                },
+            }
+        }
+    }
+
+    // 3. Gemini, only with the user's own key: a guess, and the clip goes to Google.
+    if let Some(key) = cfg.gemini_key.as_deref() {
+        let mono = landmark::to_mono(&samples, channels, rate, 16_000);
+        let wav = crate::identify::wav::mono_wav(&crate::identify::wav::to_i16(&mono), 16_000);
+        match gemini::ask(gemini::ENDPOINT, key, &wav) {
+            Ok(Some(g)) => {
+                write(Log::Identify, &format!("{tag}: Gemini guess {} - {}", g.artist, g.title));
+                let m = Named {
+                    title: g.title,
+                    artist: g.artist,
+                    album: String::new(),
+                    score: 0.0,
+                };
+                return matched(app, m, "guess", false);
+            }
+            Ok(None) => write(Log::Identify, &format!("{tag}: Gemini does not know it")),
+            Err(gemini::Fail::Blocked(why)) => {
+                write(Log::Identify, &format!("{tag}: Gemini blocked: {why}"));
+                problem = Some(("Gemini refused the key".into(), Outcome::Blocked));
+            }
+            Err(gemini::Fail::Other(why)) => {
+                write(Log::Identify, &format!("{tag}: Gemini failed: {why}"));
+                problem = Some((why, Outcome::Failed));
+            }
+        }
+    }
+
+    if let Some((message, outcome)) = problem {
         set(app, |s| {
             s.phase = "error";
-            s.message = "Track length unknown".into();
+            s.message = message;
         });
-        return Outcome::Failed;
+        return outcome;
     }
-    set(app, |s| s.phase = "matching");
-    let pcm = crate::identify::wav::to_i16(&samples);
-    let print = match fingerprint(&pcm, rate, channels as u32) {
-        Ok(p) => p,
-        Err(e) => {
-            log(&format!("{tag}: {e}"));
-            set(app, |s| {
-                s.phase = "error";
-                s.message = "Clip too short".into();
-            });
-            return Outcome::Failed;
-        }
+    set(app, |s| {
+        s.phase = "nomatch";
+        s.message = "No match".into();
+    });
+    Outcome::NoMatch
+}
+
+/// Show a match. `source` is "library", "acoustid" or "guess"; only AcoustID matches can be saved.
+fn matched(app: &AppHandle, m: Named, source: &'static str, can_save: bool) -> Outcome {
+    let found = Found {
+        title: m.title.clone(),
+        artist: m.artist.clone(),
+        album: m.album.clone(),
+        art: None,
+        source,
     };
-    match acoustid::lookup_detail(acoustid::ENDPOINT, &key, length_s, &print) {
-        Ok((Some(m), score)) => {
-            log(&format!(
-                "{tag}: match {} - {} (score {score:.2})",
-                m.artist, m.title
-            ));
-            let cfg = app.state::<Settings>().get();
-            let can_save = crate::library::downloaded_dir(cfg.library_root.as_deref()).is_some();
-            let found = Found {
-                title: m.title.clone(),
-                artist: m.artist.clone(),
-                album: m.album.clone(),
-                art: None,
-            };
-            crate::library::batchrun::tooltip(app, &format!("Lemma: {} - {}", m.artist, m.title));
-            if let Ok(mut last) = LAST.lock() {
-                *last = Some(m);
-            }
-            set(app, |s| {
-                s.phase = "match";
-                s.found = Some(found);
-                s.prompt = can_save;
-            });
-            Outcome::Matched
-        }
-        Ok((None, score)) => {
-            log(&format!("{tag}: no sure match (best score {score:.2})"));
-            set(app, |s| {
-                s.phase = "nomatch";
-                s.message = "No match".into();
-            });
-            Outcome::NoMatch
-        }
-        Err(Fail::Blocked(why)) => {
-            log(&format!("{tag}: blocked: {why}"));
-            set(app, |s| {
-                s.phase = "error";
-                s.message = "AcoustID refused the key".into();
-            });
-            Outcome::Blocked
-        }
-        Err(Fail::Other(why)) => {
-            log(&format!("{tag}: failed: {why}"));
-            set(app, |s| {
-                s.phase = "error";
-                s.message = "Can't reach AcoustID".into();
-            });
-            Outcome::Failed
-        }
+    crate::library::batchrun::tooltip(app, &format!("Lemma: {} - {}", m.artist, m.title));
+    if let Ok(mut last) = LAST.lock() {
+        *last = Some(m);
     }
+    set(app, |s| {
+        s.phase = "match";
+        s.found = Some(found);
+        s.prompt = can_save;
+    });
+    Outcome::Matched
 }
 
 fn shown_for(outcome: Outcome, prompt: bool) -> Duration {
@@ -297,7 +336,7 @@ fn run(app: AppHandle, gen: u64, auto: bool) {
             None => {
                 // Auto stops by itself: when it needs the user, or after its try limit.
                 if outcome != Outcome::Blocked {
-                    log("auto mode reached its limit and stopped");
+                    write(Log::Identify, "auto mode reached its limit and stopped");
                     set(&app, |s| s.message = "Auto stopped".into());
                 }
                 set(&app, |s| s.auto = false);
@@ -344,7 +383,7 @@ pub fn start(app: &AppHandle, auto: bool) {
             }))
             .is_err()
             {
-                log("identify panicked; see crash.log");
+                write(Log::Identify, "identify panicked; see crash.log");
                 set(&app, |s| *s = State::default());
             }
         });
@@ -397,9 +436,7 @@ pub fn identify_download(app: AppHandle) {
         .name("identify-save".into())
         .spawn(move || {
             let note = |msg: String| {
-                if let Some(dir) = crate::shell::paths::app_dir() {
-                    append_log(&dir.join("downloads.log"), &msg);
-                }
+                crate::shell::log::write(crate::shell::log::Log::Downloads, &msg);
             };
             crate::download::downloadrun::save_song(&app, &song, &note);
         });
@@ -411,4 +448,23 @@ pub fn identify_dismiss(app: AppHandle) {
     set(&app, |s| s.prompt = false);
     let gen = GEN.load(Ordering::SeqCst);
     idle_later(&app, gen, Duration::from_millis(300));
+}
+
+/// Whether a Gemini key is saved (the key itself never goes to the UI).
+#[tauri::command]
+pub fn gemini_key_set(settings: tauri::State<'_, Settings>) -> bool {
+    settings.get().gemini_key.is_some()
+}
+
+/// Save the Gemini key typed in "Identify setup". Empty clears it. Returns the reason when refused.
+#[tauri::command]
+pub fn gemini_key_save(app: AppHandle, key: String) -> Option<String> {
+    let k = key.trim().to_string();
+    if k.chars().any(char::is_whitespace) || k.len() > 100 {
+        return Some("That doesn't look like a key.".into());
+    }
+    app.state::<Settings>()
+        .update(|c| c.gemini_key = (!k.is_empty()).then_some(k));
+    key_saved(&app);
+    None
 }

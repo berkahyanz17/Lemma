@@ -196,6 +196,9 @@ pub struct Config {
     /// The user's own AcoustID application key (Identify setup), for naming files and for Identify. Never sent to the UI, never written to the repo.
     #[serde(skip)]
     pub acoustid_key: Option<String>,
+    /// The user's own Google AI Studio key for the optional Gemini guess in Identify. Same rules as the AcoustID key.
+    #[serde(skip)]
+    pub gemini_key: Option<String>,
     /// The island ignores the mouse and fades to half while the cursor is over it.
     pub click_through: bool,
     pub theme: Theme,
@@ -223,6 +226,7 @@ impl Default for Config {
             queue_island: true,
             identify_island: true,
             acoustid_key: None,
+            gemini_key: None,
             click_through: false,
             theme: Theme::Default,
             volume_hint_seen: false,
@@ -292,6 +296,14 @@ impl Config {
         {
             c.acoustid_key = Some(t.to_string());
         }
+        if let Some(t) = v
+            .get("geminiKey")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        {
+            c.gemini_key = Some(t.to_string());
+        }
         if let Some(b) = v.get("clock").and_then(Value::as_bool) {
             c.clock = b;
         }
@@ -352,6 +364,10 @@ impl Config {
             (
                 "acoustidKey",
                 self.acoustid_key.as_ref().map_or(Value::Null, |t| json!(t)),
+            ),
+            (
+                "geminiKey",
+                self.gemini_key.as_ref().map_or(Value::Null, |t| json!(t)),
             ),
             ("clickThrough", json!(self.click_through)),
             ("theme", json!(self.theme.key())),

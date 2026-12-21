@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 
-use crate::lyrics::lrc::append_log;
 
 /// Window label; also listed in `capabilities/default.json`.
 pub const LABEL: &str = "lyrics";
@@ -23,12 +22,10 @@ pub fn toggle(app: &AppHandle) {
             if let Some(window) = app.get_webview_window(LABEL) {
                 let _ = window.close();
             } else if let Err(e) = open(&app) {
-                if let Some(dir) = crate::shell::paths::app_dir() {
-                    append_log(
-                        &dir.join("fullscreen.log"),
-                        &format!("could not open the lyrics window: {e}"),
-                    );
-                }
+                crate::shell::log::write(
+                    crate::shell::log::Log::Fullscreen,
+                    &format!("could not open the lyrics window: {e}"),
+                );
             }
         });
 }

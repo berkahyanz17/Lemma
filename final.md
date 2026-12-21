@@ -1,10 +1,13 @@
-# Lemma: current state (v0.34)
+# Lemma: current state (v0.37)
 
 Windows "dynamic island" media overlay. Tauri 2 (Rust + WebView2), React 19 + TypeScript + Vite + Motion.
 Repo: github.com/berkahyanz17/Lemma. CI publishes a release on every push to `main` (version = `VERSION` + run number).
 
 ## What it does
 
+- Identifier (v0.37): `identify/landmark.rs` + `lmkstore.rs` + `indexer.rs` + `indexrun.rs` learn VLC playlist and Downloaded songs (landmark hashes in `%APPDATA%\lemma\landmarks`), match a 15 s loopback clip from any point; fallback AcoustID, then optional Gemini guess (`gemini.rs`, own key `geminiKey`, shown as AI guess).
+- Refactor (v0.36): `platform/` (facade + `win/` gsmtc, wasapi, win32, volume + `other/demo.rs`) holds all OS code; `shell/log.rs` is the only log writer (`Log` enum, UTC time stamps, rolls to `.log.1`).
+- Fixes (v0.35): Tools volume buttons act like the wheel (short hint), autostart hardened (`--autostart`, StartupApproved cleared, 8 s login delay, `startup.log`), Tools island has a lyric timing strip and two-line captions, media state stored every poll (full-screen lyrics in sync), tray cut to system rows (group "Lemma": Look island, Click-through, Stop).
 - Name VLC files (v0.26): Symphonia decode + rusty-chromaprint fingerprint, AcoustID lookup, saved in names.json, tray row and auto pass for untagged files.
 - Other players (v0.25): one small island per extra playing media session (`MediaState.others`), click = `media_focus`, up to 3.
 - Sleep timer + flower cover (v0.34): `sleep/` (`plan.rs` pure, `sleeprun.rs` thread + glue, `volume.rs` Windows master volume via IAudioEndpointVolume), `Action::Sleep` Ctrl+Alt+Z, event `sleep://left`, `Cmd::SetVolume` for VLC; `lib/flower.ts` (pure, six flowers x six moods, deterministic) used by `hooks/useArt.ts` when there is no cover but there are lyrics.

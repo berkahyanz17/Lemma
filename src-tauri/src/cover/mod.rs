@@ -523,7 +523,7 @@ impl Resolver {
 
     pub fn note(&self, msg: impl AsRef<str>) {
         if let Some(path) = &self.log {
-            lrc::append_log(path, msg.as_ref());
+            crate::shell::log::append_to(path, msg.as_ref());
         }
     }
 

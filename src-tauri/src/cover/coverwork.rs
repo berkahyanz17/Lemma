@@ -42,7 +42,7 @@ pub fn start(app: &AppHandle) -> mpsc::Sender<Msg> {
             let dir = crate::shell::paths::app_dir();
             let mut resolver =
                 Resolver::new(Endpoints::default(), dir.as_ref().map(|d| d.join("covers")))
-                    .with_log(dir.as_ref().map(|d| d.join("covers.log")));
+                    .with_log(crate::shell::log::Log::Covers.path());
             resolver.note(format!(
                 "--- Lemma {} cover worker started ---",
                 env!("CARGO_PKG_VERSION")

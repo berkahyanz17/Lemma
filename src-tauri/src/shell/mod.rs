@@ -3,9 +3,8 @@
 
 pub mod crash;
 pub mod hit;
+pub mod log;
 pub mod overlay;
 pub mod paths;
 pub mod settings;
 pub mod startup;
-#[cfg(windows)]
-pub mod win32;

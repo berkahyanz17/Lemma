@@ -14,7 +14,7 @@ const AUDIO_EXTS: &[&str] = &[
 ];
 
 /// "Song.mp3" -> "Song"; anything else unchanged.
-fn strip_audio_ext(name: &str) -> &str {
+pub fn strip_audio_ext(name: &str) -> &str {
     let p = Path::new(name);
     match (
         p.file_stem().and_then(|s| s.to_str()),

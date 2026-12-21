@@ -17,8 +17,8 @@ export function useFlash() {
   const [flash, setFlash] = useState<Flash | null>(null);
   useEffect(
     () =>
-      on<{ title: string; detail: string }>("lemma://message", (m) =>
-        setFlash({ icon: "i", title: m.title, detail: m.detail, ms: MESSAGE_MS }),
+      on<{ title: string; detail: string; ms?: number | null }>("lemma://message", (m) =>
+        setFlash({ icon: "i", title: m.title, detail: m.detail, ms: m.ms ?? MESSAGE_MS }),
       ),
     [],
   );

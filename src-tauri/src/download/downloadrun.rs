@@ -13,7 +13,6 @@ use crate::download::tags;
 use crate::download::ytdlp::{self, Outcome, Runtime, Song};
 use crate::library;
 use crate::library::batchrun::tooltip;
-use crate::lyrics::lrc::append_log;
 use crate::shell::settings::Settings;
 
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -76,13 +75,7 @@ pub fn start(app: &AppHandle) -> mpsc::Sender<Song> {
     std::thread::Builder::new()
         .name("download".into())
         .spawn(move || {
-            let dir = crate::shell::paths::app_dir();
-            let log: Option<PathBuf> = dir.as_ref().map(|d| d.join("downloads.log"));
-            let note = |msg: String| {
-                if let Some(p) = &log {
-                    append_log(p, &msg);
-                }
-            };
+            let note = |msg: String| crate::shell::log::write(crate::shell::log::Log::Downloads, &msg);
             note(format!(
                 "--- Lemma {} download worker started ---",
                 env!("CARGO_PKG_VERSION")

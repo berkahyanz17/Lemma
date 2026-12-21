@@ -1,10 +1,6 @@
 //! Media thread: polls the platform reader, emits state to the UI only when
 //! something meaningful changed, and executes playback commands from the UI.
 
-#[cfg(not(windows))]
-pub mod demo;
-#[cfg(windows)]
-pub mod gsmtc;
 pub mod model;
 pub mod vlc;
 
@@ -26,10 +22,7 @@ use crate::media::model::{
 use crate::media::vlc::{Config as VlcConfig, Vlc};
 use crate::shell::settings::Settings;
 
-#[cfg(not(windows))]
-use crate::media::demo::Reader;
-#[cfg(windows)]
-use crate::media::gsmtc::Reader;
+use crate::platform::Reader;
 
 const POLL: Duration = Duration::from_millis(400);
 /// Re-emit when the real position differs from the extrapolated one by more than this (seeks).
@@ -432,16 +425,17 @@ fn run(
             (&lyrics_tx, &cover_tx),
             &mut last_warm_key,
         );
+        // Every poll is stored (a window that opens later, like the full-screen lyrics, reads the
+        // current position); only a real change is announced.
+        let handle = app.state::<MediaHandle>();
+        if let Ok(mut slot) = handle.state.lock() {
+            *slot = next.clone();
+        }
         if !changed(&last, &next, last_emit) {
             continue;
         }
         last = next.clone();
         last_emit = Instant::now();
-
-        let handle = app.state::<MediaHandle>();
-        if let Ok(mut slot) = handle.state.lock() {
-            *slot = next.clone();
-        }
         let _ = app.emit("media://state", next);
     }
 }

@@ -51,12 +51,13 @@ Tray icon (groups are one level deep, and each row shows its hotkey at the right
 
 - **Show / hide Lemma**
 - **Identify song** (top level, works while the island is hidden)
-- **Appearance**: Look island, Tools island, Clock in the small island, Show Up next (VLC), Click-through, Live equalizer
-- **Control**: Volume up, Volume down, Stop (VLC), Shuffle (VLC), Repeat (VLC)
-- **Lyrics and covers**: Fetch lyrics, Fetch cover art, **Fix this song...**, Name this file from its sound (VLC), download lyrics / covers for the whole VLC playlist
+- **Lemma**: Look island (the way back to every island switch), Click-through, Stop (VLC)
+- **Lyrics and covers**: Fetch lyrics, Fetch cover art, download lyrics / covers for the whole VLC playlist
 - **Music library**: Library folder..., VLC setup..., Identify setup...
 - **System**: Start with Windows, Check for updates, Open logs folder
 - **Quit** (quits at once)
+
+Update 35 cut the tray to system things: clock, Up next, equalizer, Tools island, volume, shuffle, repeat, Fix this song and Name this file are gone from it (they live in the Look and Tools islands and have hotkeys). Island on/off switches are in the Look island; Ctrl+Alt+I and the tray's Look island row are the way back. The main island has no switches. Update 35 also: the Tools volume buttons work like the mouse wheel (VLC volume or Windows volume, with the short 1.2 s "VLC volume N%" hint instead of a 6 s message; the hotkeys use the same short hint); the Tools island has a lyric timing strip (current line and offset such as "+0.5 s"), two-line captions that say what each button does, and no Lyrics on/off or Full screen buttons (the main island has them); full-screen lyrics now start at the playing line (the stored position was stale until a click); **Start with Windows** is more reliable: it clears Windows' "disabled" flag for the startup entry, starts with `--autostart` and waits about 8 s at login, rewrites the entry's path at every start, and logs to `startup.log`.
 
 Update 33 trimmed the tray: a row is only gone when its island button and a hotkey both exist (play/pause, previous, next, pin, lyrics on/off, full screen, lyrics timing, retry, layout, arrange, monitor, themes, save songs). They all still work from the Tools and Look islands and their hotkeys. Hover a button on the main island for a moment and its name and hotkey show; the Tools and Look islands show it on a line at the bottom at once.
 
@@ -205,18 +206,20 @@ src/                     React UI
   styles/                index.css imports base, rows, equalizer, expanded, lyrics, controls, setup, themes (per-theme colours)
 src-tauri/src/           one folder per feature; a folder's mod.rs is its main file
   lib.rs                 module list and Tauri command registration
+  platform/              all direct operating-system code (build problems on one system point here)
+    mod.rs               the calls the rest of the app uses (volume keys, fullscreen check, hotkeys, master volume, media `Reader`); no cfg needed by callers
+    win/                 Windows: gsmtc.rs (media sessions + commands), wasapi.rs (audio capture, runs only while needed), win32.rs (overlay styles, focus, fullscreen, hotkey calls), volume.rs (master volume)
+    other/demo.rs        fake media source for non-Windows builds
   shell/                 the app around the island
     overlay.rs           placement, click-through hit testing, tray, hotkey actions
-    win32.rs             overlay window styles (and focus on/off for the setup form), fullscreen detection, hotkey calls
+    log.rs               every log file: `Log` enum, time stamps, roll to `.log.1` at 256 KB (has tests)
     startup.rs           single-instance lock, start-with-Windows (Run key)
     settings.rs          live settings in config.json (tray changes are saved without touching other keys; has tests)
     paths.rs, crash.rs   %APPDATA%\lemma; panic hook + UI error sink -> crash.log
   media/                 where the music comes from
     mod.rs               media thread: poll both sources, emit on change, Tauri commands
     model.rs             shared state/command types
-    gsmtc.rs             Windows media session reader + playback commands (WinRT)
     vlc.rs               VLC source over its HTTP interface, incl. playlist listing (std-only client, has tests)
-    demo.rs              fake media source for non-Windows builds
   lyrics/
     mod.rs               lyrics worker thread: lookups off the media thread, pushes results to the UI
     lrc.rs               LRC parser, LRCLIB client (ureq), save-beside-file / cache logic (has tests)
@@ -238,7 +241,6 @@ src-tauri/src/           one folder per feature; a folder's mod.rs is its main f
     downloadrun.rs       download worker (tray tooltip, downloads.log)
   viz/                   equaliser
     mod.rs               audio -> equaliser bands: FFT, smoothing (pure, has tests)
-    wasapi.rs            system audio capture (WASAPI loopback), runs only while needed
     vizrun.rs            capture thread + `viz://bands` events, `set_viz` from the UI
   hotkeys/               hotkey combos, defaults and display text (pure, tested); hotkeyrun.rs is the Windows registration; commands.rs tells the UI the active keys
   update/                updater.rs (GitHub Releases check, version compare, installer download; has tests), updaterun.rs (schedule + tray item)
@@ -475,28 +477,30 @@ same browser are told apart.
 
 ## Tools island (Update 32)
 
-The Identify island is now the **Tools island**. Beside the main island it is a small "Tools" button (the Identify button is on it, tap = listen once, hold = auto); click the rest of it to bring the full island to the centre. Rows of icon buttons, and a line at the bottom that names the button under the cursor and its hotkey: **Identify**, Fix this song, Name this file from its sound (VLC only), Retry lyrics and cover, Save this song now, Save songs automatically (lit when on); Lyrics on/off, full screen, earlier, later, reset timing; with VLC: volume down/up and VLC setup; Check for updates (the result shows on the island). The tray keeps every row it had. Stop (VLC only) has a hotkey (Ctrl+Alt+X) and a tray row (Control > Stop), no island button.
+The Identify island is now the **Tools island**. Beside the main island it is a small "Tools" button (the Identify button is on it, tap = listen once, hold = auto); click the rest of it to bring the full island to the centre. Rows of icon buttons, and a line at the bottom that names the button under the cursor and its hotkey: **Identify**, Fix this song, Name this file from its sound (VLC only), Retry lyrics and cover, Save this song now, Save songs automatically (lit when on); earlier, later, reset timing (with the current lyric line and offset shown between them); volume down/up (all players); VLC setup (VLC only); sleep timer; Check for updates (the result shows on the island). Each button has a two-line caption: name plus hotkey, and what it does. Stop (VLC only) has a hotkey (Ctrl+Alt+X) and a tray row (Control > Stop), no island button.
 
-## Identify a song (Update 24, free since Update 27)
+## Identify a song (Update 24, library matching since Update 37)
 
-The small round **Lemma logo** island (beside the main one while it is open) listens to what your PC plays, makes a
-fingerprint of about 15 seconds **on your PC** and asks [AcoustID](https://acoustid.org) (free, open) what it is.
-**Tap** = listen once (a thin arc shows the time, rings follow the loudness). **Hold** = auto mode: it listens again every
-30 s to 90 s, shows an **AUTO** mark the whole time, and stops by itself after 20 tries. Tap again to stop. A match slides in
-with title, artist and album; if a library folder is set it asks **Download?** (Save / No, closes after 8 s) and saves the song
-like "Save songs" does (yt-dlp, m4a, tags from the match). No match shows "No match"; silence shows "Nothing playing".
+The **Identify** button on the Tools island listens to what your PC plays for about 15 seconds. **Tap** = listen once (a thin
+arc shows the time, rings follow the loudness). **Hold** = auto mode: it listens again every 30 s to 90 s, shows **AUTO**, and
+stops after 20 tries. A match slides in with title and artist; the second line says where it came from. It tries three sources in order:
 
-- **Setup:** tray > Music library > **Identify setup...**: paste your free AcoustID key (acoustid.org/new-application). It is
-  stored in `config.json` as `acoustidKey`, never shown in the UI and never part of the repo. Without one the island says
-  "Set up key". The same key is used by "Name this file".
-- **It is an experiment.** AcoustID's index holds fingerprints of whole recordings, so a short clip from the middle of a
-  song may not match, and a mix of other sounds lowers the chance. The player must also report the track's length (Spotify
-  and most browsers do; if not, the island says "Track length unknown"). Each try writes the player, the position in the
-  song, the length and AcoustID's best score to `identify.log` in `%APPDATA%\lemma`, so you can see what works.
-- **Tray > Identify song** works while the island is hidden: the island appears, listens, shows the result and goes away.
-  There is no hotkey for identifying itself (on purpose). Tray > Appearance > **Identify island** (`"identifyIsland"`) hides the button.
-- **Privacy:** only the fingerprint (a short code) and the track length are sent, never the audio. Nothing is sent without a
-  tap, a hold or the tray item. An `auddToken` left in an old `config.json` is ignored (AudD was removed).
+1. **Your own library (no key, nothing leaves the PC).** In the background (first run 60 s after start, then every 10 min) Lemma learns
+   the songs in VLC's playlist and in `<library>\Downloaded`: it decodes each file once, finds the loudest spectrum peaks, pairs them
+   into 24-bit hashes (two frequencies and the gap between them) and stores them in `%APPDATA%\lemma\landmarks\` (about 70 KB a song, one
+   file per song, re-learned if the file size changes). A clip from **any point** of a song is matched by voting on the time offset all
+   shared hashes agree on. It only knows songs you have. Shown as "Artist · your library"; the title and artist come from the VLC
+   name or an "Artist - Title" file name.
+2. **AcoustID** (optional free key, see Name a VLC file): whole-recording fingerprints, so it rarely knows a clip from mid-song. Offers **Download?** if a library folder is set.
+3. **Gemini guess** (optional, your own free Google AI Studio key from aistudio.google.com): only if the first two found nothing. The 15 s
+   clip (16 kHz mono WAV) goes to Google, so it is off until you paste a key; the answer is a language model's guess, shown as
+   "AI guess" (it can be wrong, and "unknown" counts as no match). The free tier has limits Google can change ("Gemini's free limit is reached for now").
+
+- **Setup:** tray > Music library > **Identify setup...** has the two optional keys (`acoustidKey`, `geminiKey` in `config.json`, never shown in the UI or the repo; a single space removes one). With no keys Identify still works for learned songs; the island says "Set up Identify" only when nothing is learned yet and no key is saved.
+- Each try writes the player, position, which source answered and how many votes to `identify.log`.
+- **Tray > Identify song** works while the island is hidden. The Identify island (`"identifyIsland"`) can be hidden from the Look island.
+- **Privacy:** library matching and AcoustID send nothing but a fingerprint (library: nothing at all). Gemini sends audio, only with your key present.
+- Code: `identify/landmark.rs` (resample, FFT, peaks, hashes, offset voting), `lmkstore.rs` (file format, find), `indexer.rs` (learn one file), `indexrun.rs` (background learner), `gemini.rs` (REST call), `identifyrun.rs` (the flow).
 
 ## Cover art
 
@@ -525,8 +529,8 @@ Notes:
 
 ## Planned
 
-- **Update 36: improve layout.** Reminder only, no details yet. To be planned after Updates 31 to 35 are done.
-- **Update 37: code structure refactor** (Windows-only code behind a platform layer), before Linux.
+- **Update 36 (done): code structure refactor** (Windows-only code behind `platform/`, log cleanup).
+- **Update 37 (done): own song identifier** (library landmarks plus optional Gemini guess).
 - **Update 38: Linux version.** Planned, details in CLAUDE.md.
 
 ## Crashes

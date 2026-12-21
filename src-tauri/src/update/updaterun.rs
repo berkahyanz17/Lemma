@@ -26,9 +26,7 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 static ITEM: Mutex<Option<MenuItem<Wry>>> = Mutex::new(None);
 
 fn note(msg: &str) {
-    if let Some(dir) = crate::shell::paths::app_dir() {
-        crate::lyrics::lrc::append_log(&dir.join("update.log"), msg);
-    }
+    crate::shell::log::write(crate::shell::log::Log::Update, msg);
 }
 
 /// Tell the user something on the island.

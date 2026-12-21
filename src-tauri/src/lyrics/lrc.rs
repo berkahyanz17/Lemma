@@ -33,7 +33,6 @@ const USER_AGENT: &str = concat!(
 );
 const TIMEOUT: Duration = Duration::from_secs(6);
 const MAX_LRC_BYTES: u64 = 512 * 1024;
-const MAX_LOG_BYTES: u64 = 256 * 1024;
 /// A search result only counts if its length is within this many seconds of the track's.
 const DURATION_SLACK_S: f64 = 3.0;
 /// Results listed in "Fix this song".
@@ -873,7 +872,7 @@ impl Resolver {
     /// Append a line to the log, if one is configured.
     pub fn note(&self, msg: impl AsRef<str>) {
         if let Some(path) = &self.log {
-            append_log(path, msg.as_ref());
+            crate::shell::log::append_to(path, msg.as_ref());
         }
     }
 
@@ -1164,22 +1163,6 @@ fn save(beside: Option<&Path>, cached: Option<&Path>, text: &str) -> String {
         };
     }
     format!("{note}not saved anywhere")
-}
-
-/// Append a line to the log, starting over when it gets big.
-pub(crate) fn append_log(path: &Path, text: &str) {
-    if let Some(dir) = path.parent() {
-        let _ = fs::create_dir_all(dir);
-    }
-    if fs::metadata(path)
-        .map(|m| m.len() > MAX_LOG_BYTES)
-        .unwrap_or(false)
-    {
-        let _ = fs::remove_file(path);
-    }
-    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
-        let _ = writeln!(f, "{text}");
-    }
 }
 
 #[cfg(test)]

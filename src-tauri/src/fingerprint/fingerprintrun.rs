@@ -1,6 +1,7 @@
 //! Tauri glue for naming a local file by its sound: the tray row and the automatic pass for
 //! untagged files start `name_file`; the media thread applies saved names with `Applied`.
 
+use crate::shell::log::{write, Log};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -21,12 +22,6 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 static TRIED: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 /// Bumped when a name is saved, so `Applied` reads it again.
 static NAMES_EPOCH: AtomicU64 = AtomicU64::new(0);
-
-fn log(msg: &str) {
-    if let Some(dir) = crate::shell::paths::app_dir() {
-        crate::lyrics::lrc::append_log(&dir.join("fingerprint.log"), msg);
-    }
-}
 
 fn names_path(app: &AppHandle) -> Option<PathBuf> {
     let root = app.state::<Settings>().get().library_root;
@@ -113,7 +108,7 @@ pub fn name_file(app: &AppHandle, file: PathBuf, length_hint_s: u64, manual: boo
                 work(&app, &file, length_hint_s, manual)
             }));
             if done.is_err() {
-                log("naming panicked; see crash.log");
+                write(Log::Fingerprint, "naming panicked; see crash.log");
             }
             BUSY.store(false, Ordering::Relaxed);
         });
@@ -141,7 +136,7 @@ fn work(app: &AppHandle, file: &Path, length_hint_s: u64, manual: bool) {
     let decoded = match decode::decode(file, SECONDS) {
         Ok(d) => d,
         Err(e) => {
-            log(&format!("{name}: {e}"));
+            write(Log::Fingerprint, &format!("{name}: {e}"));
             say("Couldn't read this file", &e);
             return;
         }
@@ -152,21 +147,21 @@ fn work(app: &AppHandle, file: &Path, length_hint_s: u64, manual: bool) {
         length_hint_s
     };
     if length == 0 {
-        log(&format!("{name}: length unknown"));
+        write(Log::Fingerprint, &format!("{name}: length unknown"));
         say("Couldn't name this file", "Its length is unknown.");
         return;
     }
     let print = match fingerprint(&decoded.samples, decoded.sample_rate, decoded.channels) {
         Ok(p) => p,
         Err(e) => {
-            log(&format!("{name}: {e}"));
+            write(Log::Fingerprint, &format!("{name}: {e}"));
             say("Couldn't name this file", &e);
             return;
         }
     };
     match acoustid::lookup(acoustid::ENDPOINT, &key, length, &print) {
         Ok(Some(f)) => {
-            log(&format!(
+            write(Log::Fingerprint, &format!(
                 "{name}: {} - {} ({}) score {:.2}",
                 f.artist, f.title, f.album, f.score
             ));
@@ -180,7 +175,7 @@ fn work(app: &AppHandle, file: &Path, length_hint_s: u64, manual: bool) {
                 .ok_or("no place to save it".to_string())
                 .and_then(|p| names::set(&p, file, Some(&pick)));
             if let Err(e) = saved {
-                log(&format!("{name}: not saved: {e}"));
+                write(Log::Fingerprint, &format!("{name}: not saved: {e}"));
                 say("Found it, but not saved", &e);
                 return;
             }
@@ -194,11 +189,11 @@ fn work(app: &AppHandle, file: &Path, length_hint_s: u64, manual: bool) {
             );
         }
         Ok(None) => {
-            log(&format!("{name}: no sure match"));
+            write(Log::Fingerprint, &format!("{name}: no sure match"));
             say("No match", "AcoustID doesn't know this recording.");
         }
         Err(acoustid::Fail::Blocked(why)) => {
-            log(&format!("{name}: {why}"));
+            write(Log::Fingerprint, &format!("{name}: {why}"));
             flash(
                 app,
                 "AcoustID refused the key",
@@ -207,7 +202,7 @@ fn work(app: &AppHandle, file: &Path, length_hint_s: u64, manual: bool) {
             let _ = app.emit("lemma://setup", "identify");
         }
         Err(acoustid::Fail::Other(why)) => {
-            log(&format!("{name}: {why}"));
+            write(Log::Fingerprint, &format!("{name}: {why}"));
             // Network trouble is worth another go later, so an automatic pass forgets it.
             if let Ok(mut t) = TRIED.lock() {
                 if let Some(set) = t.as_mut() {

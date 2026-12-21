@@ -16,7 +16,7 @@ export function identifyView(s: IdentifyState): keyof typeof IDENTIFY_SIZE {
 const HOLD_MS = 500;
 
 /** The round Identify button (a sound wave and a note, not the logo): tap = identify once, hold = auto mode. */
-export function IdentifyDot({ state, tip }: { state: IdentifyState; tip: string }) {
+export function IdentifyDot({ state, tip, desc = "" }: { state: IdentifyState; tip: string; desc?: string }) {
   const root = useRef<HTMLButtonElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const held = useRef(false);
@@ -68,6 +68,7 @@ export function IdentifyDot({ state, tip }: { state: IdentifyState; tip: string 
         }
       }}
       data-tip={tip}
+      data-desc={desc}
       aria-label="Identify the song that is playing"
     >
       <span className="id-ring r1" />
@@ -91,7 +92,7 @@ export function IdentifyDot({ state, tip }: { state: IdentifyState; tip: string 
 
 /** A short word instead of the button: "No match", "Nothing playing", "Set up key". */
 export function IdentifyText({ state, onSetup }: { state: IdentifyState; onSetup: () => void }) {
-  const text = state.message || (state.phase === "nokey" ? "Set up key" : "");
+  const text = state.message || (state.phase === "nokey" ? "Set up Identify" : "");
   const inner = (
     <>
       <img className="id-logo small" src={logo} alt="" draggable={false} />
@@ -99,7 +100,7 @@ export function IdentifyText({ state, onSetup }: { state: IdentifyState; onSetup
     </>
   );
   return state.phase === "nokey" ? (
-    <button type="button" className="id-row" onClick={onSetup} title="Add your free AcoustID key to identify songs">
+    <button type="button" className="id-row" onClick={onSetup} title="Identify songs from your own library, or add a free key">
       {inner}
     </button>
   ) : (
@@ -119,7 +120,7 @@ export function IdentifyResult({ state }: { state: IdentifyState }) {
         <Art src={f.art} size={46} radius={14} />
         <div className="meta">
           <div className="title">{f.title}</div>
-          <div className="artist">{f.artist || f.album}</div>
+          <div className="artist">{[f.artist || f.album, f.source === "library" ? "your library" : f.source === "guess" ? "AI guess" : ""].filter(Boolean).join(" · ")}</div>
         </div>
       </div>
       {state.prompt && (

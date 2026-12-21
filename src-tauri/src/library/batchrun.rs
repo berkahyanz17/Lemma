@@ -102,7 +102,7 @@ fn run(app: &AppHandle, job: Job, mine: &MenuItem<Wry>) {
     let summary = match job {
         Job::Lyrics => {
             let mut r = lrc::Resolver::new(lrc::API, dir.as_ref().map(|d| d.join("lyrics")))
-                .with_log(dir.as_ref().map(|d| d.join("lyrics.log")));
+                .with_log(crate::shell::log::Log::Lyrics.path());
             r.set_store(store.map(|d| d.lyrics));
             r.note(format!(
                 "--- batch: lyrics for {} playlist tracks ---",
@@ -119,7 +119,7 @@ fn run(app: &AppHandle, job: Job, mine: &MenuItem<Wry>) {
         Job::Covers => {
             let mut r =
                 cover::Resolver::new(Endpoints::default(), dir.as_ref().map(|d| d.join("covers")))
-                    .with_log(dir.as_ref().map(|d| d.join("covers.log")));
+                    .with_log(crate::shell::log::Log::Covers.path());
             r.set_store(store.map(|d| d.covers));
             r.note(format!(
                 "--- batch: covers for {} playlist tracks ---",

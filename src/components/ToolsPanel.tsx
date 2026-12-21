@@ -10,6 +10,8 @@ import { sleepLabel } from "../hooks/useSleep";
 interface Tool {
   id: string;
   label: string;
+  /** One short line under the name in the caption: what the button is for. */
+  desc?: string;
   key?: string;
   icon: ReactNode;
   run: () => void;
@@ -29,8 +31,6 @@ const ICON = {
   retry: svg(<path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v4.5h-4.5" />),
   save: svg(<path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 20h14" />),
   auto: svg(<path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6" />),
-  lyrics: svg(<path d="M4 6h16M4 11h16M4 16h10" />),
-  full: svg(<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />),
   earlier: svg(<path d="M13 6l-6 6 6 6M19 6l-6 6 6 6" />),
   later: svg(<path d="M5 6l6 6-6 6M11 6l6 6-6 6" />),
   reset: svg(<path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2" />),
@@ -44,8 +44,13 @@ const ICON = {
 export interface ToolsInfo {
   sleepLeft: number | null;
   vlc: boolean;
-  lyricsOn: boolean;
   autoSave: boolean;
+  /** The lyric line that is on now (null = no timed lyrics for this song) and the timing offset. */
+  lyricLine: string | null;
+  offsetMs: number;
+  /** The same volume step as one turn of the wheel; `volumeHint` is VLC's volume for a moment after it. */
+  volumeStep: (steps: number) => void;
+  volumeHint: number | null;
   openSetup: (kind: SetupKind) => void;
 }
 
@@ -55,50 +60,57 @@ const tool = (id: string) => () => void call("tools_run", { id });
 /** The Tools island: every small action as an icon button, and a caption line that names the hovered one. */
 export function ToolsPanel({ state, info }: { state: IdentifyState; info: ToolsInfo }) {
   const keys = useHotkeys();
-  const [caption, setCaption] = useState("");
+  const [caption, setCaption] = useState({ tip: "", desc: "" });
 
   const song: Tool[] = [
-    { id: "fix", label: "Fix this song", icon: ICON.fix, run: () => info.openSetup("fix") },
-    ...(info.vlc ? [{ id: "name", label: "Name this file from its sound", icon: ICON.name, run: tool("name-file") }] : []),
-    { id: "retry", label: "Retry lyrics and cover", key: "retry", icon: ICON.retry, run: act("retry") },
-    { id: "save", label: "Save this song now", icon: ICON.save, run: tool("save-now") },
-    { id: "auto", label: info.autoSave ? "Save songs automatically: on" : "Save songs automatically: off", key: "saveSongs", icon: ICON.auto, run: act("saveSongs"), on: info.autoSave, toggle: true },
-  ];
-  const lyrics: Tool[] = [
-    { id: "lyrics", label: info.lyricsOn ? "Lyrics: shown" : "Lyrics: hidden", key: "lyrics", icon: ICON.lyrics, run: act("lyrics"), on: info.lyricsOn, toggle: true },
-    { id: "full", label: "Full-screen lyrics", key: "fullLyrics", icon: ICON.full, run: act("fullLyrics") },
-    { id: "earlier", label: "Lyrics earlier", key: "earlier", icon: ICON.earlier, run: act("earlier") },
-    { id: "later", label: "Lyrics later", key: "later", icon: ICON.later, run: act("later") },
-    { id: "reset", label: "Reset lyrics timing", key: "resetTiming", icon: ICON.reset, run: act("resetTiming") },
+    { id: "fix", label: "Fix this song", desc: "Pick the right lyrics and cover by hand", icon: ICON.fix, run: () => info.openSetup("fix") },
+    ...(info.vlc
+      ? [{ id: "name", label: "Name file from its sound", desc: "Title and artist by sound, file not changed", icon: ICON.name, run: tool("name-file") }]
+      : []),
+    { id: "retry", label: "Retry lyrics and cover", desc: "Look for them again", key: "retry", icon: ICON.retry, run: act("retry") },
+    { id: "save", label: "Save this song now", desc: "Download it to your library", icon: ICON.save, run: tool("save-now") },
+    {
+      id: "auto",
+      label: info.autoSave ? "Save songs automatically: on" : "Save songs automatically: off",
+      desc: "Streamed songs, after 20 s of playing",
+      key: "saveSongs",
+      icon: ICON.auto,
+      run: act("saveSongs"),
+      on: info.autoSave,
+      toggle: true,
+    },
   ];
   const system: Tool[] = [
-    ...(info.vlc
-      ? [
-          { id: "vd", label: "VLC volume down", key: "volumeDown", icon: ICON.volDown, run: act("volumeDown") },
-          { id: "vu", label: "VLC volume up", key: "volumeUp", icon: ICON.volUp, run: act("volumeUp") },
-          { id: "vs", label: "VLC setup", icon: ICON.vlc, run: () => info.openSetup("vlc") },
-        ]
-      : []),
+    { id: "vd", label: "Volume down", desc: "One step, like a wheel turn", key: "volumeDown", icon: ICON.volDown, run: () => info.volumeStep(-1) },
+    { id: "vu", label: "Volume up", desc: "One step, like a wheel turn", key: "volumeUp", icon: ICON.volUp, run: () => info.volumeStep(1) },
+    ...(info.vlc ? [{ id: "vs", label: "VLC setup", desc: "Connect Lemma to VLC", icon: ICON.vlc, run: () => info.openSetup("vlc") }] : []),
     {
       id: "sleep",
       label: info.sleepLeft === null ? "Sleep timer: off" : `Sleep timer: ${sleepLabel(info.sleepLeft)} left`,
+      desc: "Pause after 15 to 90 min, fading out",
       key: "sleep",
       icon: ICON.sleep,
       run: act("sleep"),
       on: info.sleepLeft !== null,
       toggle: true,
     },
-    { id: "update", label: "Check for updates", icon: ICON.update, run: tool("update") },
+    { id: "update", label: "Check for updates", desc: "See if a newer Lemma is out", icon: ICON.update, run: tool("update") },
   ];
+  const timing = (id: string, label: string, key: string, desc: string, icon: ReactNode): Tool => ({ id, label, desc, key, icon, run: act(key) });
+  const earlier = timing("earlier", "Lyrics earlier", "earlier", "Show each line a little sooner", ICON.earlier);
+  const later = timing("later", "Lyrics later", "later", "Show each line a little later", ICON.later);
+  const reset = timing("reset", "Reset lyrics timing", "resetTiming", "Back to zero", ICON.reset);
+  const offset = `${info.offsetMs > 0 ? "+" : info.offsetMs < 0 ? "-" : ""}${(Math.abs(info.offsetMs) / 1000).toFixed(1)} s`;
 
-  const text = (t: Tool) => (t.key && keys[t.key] ? `${t.label}  ·  ${keys[t.key]}` : t.label);
+  const hotkey = (t: Tool) => (t.key && keys[t.key] ? `  ·  ${keys[t.key]}` : "");
   const identifyTip = state.auto ? "Auto identify is on: tap to stop" : state.phase === "listening" || state.phase === "matching" ? "Listening: tap to cancel" : "Identify song  ·  hold for auto";
   const button = (t: Tool) => (
     <button
       key={t.id}
       type="button"
       className={`tool${t.toggle ? (t.on ? " on" : " off") : ""}`}
-      data-tip={text(t)}
+      data-tip={t.label + hotkey(t)}
+      data-desc={t.desc ?? ""}
       aria-label={t.label}
       aria-pressed={t.toggle ? t.on : undefined}
       onClick={t.run}
@@ -106,21 +118,34 @@ export function ToolsPanel({ state, info }: { state: IdentifyState; info: ToolsI
       {t.icon}
     </button>
   );
+  const shown = info.volumeHint !== null ? { tip: `VLC volume ${info.volumeHint}%`, desc: "" } : caption.tip ? caption : { tip: "Tools", desc: "" };
 
   return (
     <div
       className="tools"
-      onPointerOver={(e) => setCaption((e.target as HTMLElement).closest<HTMLElement>("[data-tip]")?.dataset.tip ?? "")}
-      onPointerLeave={() => setCaption("")}
+      onPointerOver={(e) => {
+        const el = (e.target as HTMLElement).closest<HTMLElement>("[data-tip]");
+        setCaption({ tip: el?.dataset.tip ?? "", desc: el?.dataset.desc ?? "" });
+      }}
+      onPointerLeave={() => setCaption({ tip: "", desc: "" })}
     >
       <div className="tools-row">
-        <IdentifyDot state={state} tip={identifyTip} />
+        <IdentifyDot state={state} tip={identifyTip} desc="Listen to the PC audio and name the song" />
         {song.map(button)}
       </div>
-      <div className="tools-row">{lyrics.map(button)}</div>
+      <div className="tools-row">
+        {button(earlier)}
+        <div className="lyr" aria-label="Lyrics timing">
+          <span className="lyr-off">{info.lyricLine === null ? "No timed lyrics" : offset}</span>
+          <span className="lyr-line">{info.lyricLine ? info.lyricLine : info.lyricLine === null ? "" : "..."}</span>
+        </div>
+        {button(later)}
+        {button(reset)}
+      </div>
       <div className="tools-row">{system.map(button)}</div>
       <div className="tools-cap" aria-live="polite">
-        {caption || "Tools"}
+        <span className="cap-t">{shown.tip}</span>
+        <span className="cap-d">{shown.desc}</span>
       </div>
     </div>
   );

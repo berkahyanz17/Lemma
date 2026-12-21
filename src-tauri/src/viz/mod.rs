@@ -2,8 +2,6 @@
 //! Pure (std only) so it can be unit-tested; `wasapi.rs` feeds it from the system audio.
 
 pub mod vizrun;
-#[cfg(windows)]
-pub mod wasapi;
 
 use std::f32::consts::PI;
 

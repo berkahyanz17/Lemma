@@ -80,6 +80,16 @@ export function useVolumeUi(media: MediaApi, mainMode: Mode, volumeHintSeen: boo
     }
   };
 
+  // The Tools island's volume buttons: the same step as one wheel notch (positive = louder).
+  const step = (steps: number) => {
+    if (isVlc) {
+      volumeWheelAt.current = performance.now();
+      media.volume(steps);
+    } else {
+      void call("volume_step", { steps });
+    }
+  };
+
   useEffect(() => {
     if (!isVlc || performance.now() - volumeWheelAt.current > 1500) return;
     setVolumeHint(state.volume);
@@ -87,5 +97,5 @@ export function useVolumeUi(media: MediaApi, mainMode: Mode, volumeHintSeen: boo
     return () => window.clearTimeout(t);
   }, [state.volume, isVlc]);
 
-  return { volumeHint, scrollHint, onPointerMove, onPointerLeave, onWheel };
+  return { volumeHint, scrollHint, step, onPointerMove, onPointerLeave, onWheel };
 }

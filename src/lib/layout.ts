@@ -26,7 +26,7 @@ export const SIZE: Record<Mode, { w: number; h: number; r: number }> = {
 
 /** The Tools island: icon buttons and a caption line, a short text, or the match with its cover (and the Download? question). */
 export const IDENTIFY_SIZE = {
-  tools: { w: 258, h: 158, r: 28 },
+  tools: { w: 300, h: 178, r: 28 },
   /** The Tools island when another island has the centre: Identify and a word. */
   mini: { w: 190, h: 62, r: 24 },
   text: { w: 190, h: 62, r: 31 },

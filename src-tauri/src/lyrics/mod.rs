@@ -45,7 +45,7 @@ pub fn start(app: &AppHandle) -> mpsc::Sender<Msg> {
         .spawn(move || {
             let dir = crate::shell::paths::app_dir();
             let mut resolver = Resolver::new(lrc::API, dir.as_ref().map(|d| d.join("lyrics")))
-                .with_log(dir.as_ref().map(|d| d.join("lyrics.log")));
+                .with_log(crate::shell::log::Log::Lyrics.path());
             resolver.note(format!(
                 "--- Lemma {} lyrics worker started ---",
                 env!("CARGO_PKG_VERSION"),

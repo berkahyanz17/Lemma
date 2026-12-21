@@ -160,7 +160,7 @@ export interface IdentifyState {
   /** Auto mode is on. */
   auto: boolean;
   message: string;
-  found: { title: string; artist: string; album: string; art: string | null } | null;
+  found: { title: string; artist: string; album: string; art: string | null; source: "library" | "acoustid" | "guess" } | null;
   /** The "Download?" question is open. */
   prompt: boolean;
   /** How long one listening lasts, in seconds (the progress arc). */

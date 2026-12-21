@@ -111,6 +111,10 @@ export default function Lemma() {
   const plainLines = lyrics?.plain ? lyrics.lines.map((l) => l.text) : null;
   const lyricIdx = useLyricIndex(synced, state, receivedAt, settings.lyricsOffsetMs);
   const hasLyrics = lyrics !== null;
+  // The Tools island shows the current line even when the island's own lyrics are hidden, to tune the timing.
+  const timed = available && !available.plain ? available : null;
+  const toolIdx = useLyricIndex(timed, state, receivedAt, settings.lyricsOffsetMs);
+  const toolLine = timed ? (toolIdx >= 0 ? timed.lines[toolIdx]?.text ?? "" : "") : null;
   const lines = synced?.lines ?? [];
   const lyric = {
     plainLines,
@@ -310,7 +314,7 @@ export default function Lemma() {
         return <OtherIsland key={id} o={o} look={lookOf(id, SIZE.mini, !list.includes(id))} shown={list.includes(id)} setOver={setOver} onPick={() => switchTo(arrangement.bring(id))} />;
       })}
       {identifyOn && (
-        <IdentifyIsland onBring={() => arrangement.bring("identify")} state={identify} view={identifyView_} look={identifyLook} shown={list.includes("identify")} setOver={setOver} onSetup={() => setup.openSetup("identify")} tools={{ sleepLeft, vlc: state.app === "VLC", lyricsOn: showLyrics, autoSave: settings.downloads, openSetup: setup.openSetup }} />
+        <IdentifyIsland onBring={() => arrangement.bring("identify")} state={identify} view={identifyView_} look={identifyLook} shown={list.includes("identify")} setOver={setOver} onSetup={() => setup.openSetup("identify")} tools={{ sleepLeft, vlc: state.app === "VLC", autoSave: settings.downloads, openSetup: setup.openSetup, lyricLine: toolLine, offsetMs: settings.lyricsOffsetMs, volumeStep: volume.step, volumeHint: volume.volumeHint }} />
       )}
       <MainIsland
         look={mainLook}
