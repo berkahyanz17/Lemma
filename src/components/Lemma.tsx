@@ -4,6 +4,7 @@ import { hitOf, place } from "../lib/arrange";
 import { CANVAS, LOOK_SIZE, IDENTIFY_SIZE, SIZE, TOP, type Mode } from "../lib/layout";
 import { GAME_SIZE, type GameId } from "../lib/games";
 import { pickMode } from "../lib/mode";
+import { rateOf } from "../lib/rate";
 import { usePersisted } from "../hooks/usePersisted";
 import { useClock } from "../hooks/useClock";
 import { useSleep } from "../hooks/useSleep";
@@ -102,7 +103,7 @@ export default function Lemma() {
   }, [settings.theme]);
   const fetched = useLyrics(state.trackKey);
   const available = settings.lyrics ? fetched : null;
-  const { art, shown: artShown } = useArt(state, settings.covers, available);
+  const { art, shown: artShown } = useArt(state, settings.covers, available, settings.coverMode);
   const accent = useAccent(art);
   // Hidden lyrics behave as if there were none: no lyric block, no lyric line in the peek.
   const lyrics = showLyrics ? available : null;
@@ -314,7 +315,7 @@ export default function Lemma() {
         return <OtherIsland key={id} o={o} look={lookOf(id, SIZE.mini, !list.includes(id))} shown={list.includes(id)} setOver={setOver} onPick={() => switchTo(arrangement.bring(id))} />;
       })}
       {identifyOn && (
-        <IdentifyIsland onBring={() => arrangement.bring("identify")} state={identify} view={identifyView_} look={identifyLook} shown={list.includes("identify")} setOver={setOver} onSetup={() => setup.openSetup("identify")} tools={{ sleepLeft, vlc: state.app === "VLC", autoSave: settings.downloads, openSetup: setup.openSetup, lyricLine: toolLine, offsetMs: settings.lyricsOffsetMs, volumeStep: volume.step, volumeHint: volume.volumeHint }} />
+        <IdentifyIsland onBring={() => arrangement.bring("identify")} state={identify} view={identifyView_} look={identifyLook} shown={list.includes("identify")} setOver={setOver} onSetup={() => setup.openSetup("identify")} tools={{ sleepLeft, vlc: state.app === "VLC", autoSave: settings.downloads, lyricsOn: settings.lyrics, coversOn: settings.covers, coverMode: settings.coverMode, rate: rateOf(state), openSetup: setup.openSetup, lyricLine: toolLine, offsetMs: settings.lyricsOffsetMs, volumeStep: volume.step, volumeHint: volume.volumeHint }} />
       )}
       <MainIsland
         look={mainLook}

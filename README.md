@@ -262,7 +262,17 @@ src-tauri/src/           one folder per feature; a folder's mod.rs is its main f
   idle cost is near zero. VLC is skipped for 2 s after any failed request instead of being retried every poll.
 - If you change the canvas size, change it in both `shell/overlay.rs` (`CANVAS_W/H`, now 860x290) and `src/lib/layout.ts`.
 
+## Lyric timing per song (Update 40)
+
+Earlier/later (Ctrl+Alt+[ and ]) and reset (Ctrl+Alt+0) now belong to the song on screen. The amount is saved in `offsets.json` (in `<library>\Lemmabase`, or `%APPDATA%\lemma`) and comes back when that song plays again; a song you never adjusted starts at 0. Full-screen lyrics use the same timing as the island.
+
+## Animated background (Update 44)
+
+In the full-screen lyrics (Ctrl+Alt+V) the gear button beside the close button opens "Background": choose an mp4, webm, gif, png or jpg from your own files, then set opacity, shadow (darkening), blur and how it fills the screen (Fill, Fit, Stretch, Centre). Changes show at once. The video is silent, loops and pauses while the song is paused. Config keys: `bgFile`, `bgOpacity`, `bgDim`, `bgBlur`, `bgFit`. Linux needs the system's video codecs for mp4 (webm and gif work without).
+
 ## Plain-text lyrics
+
+Full-screen mode shows them as big text that scrolls with the song's progress (the wheel holds it for 3 s). With no lyrics at all the full screen is one centred stack: cover, title, artist, progress and controls.
 
 When LRCLIB has no synced (timed) lyrics for a song under any reading of its name, but does have plain lyrics for the
 right song (same length check as synced ones), Lemma shows those instead, as a scrollable block in the big view. They
@@ -535,6 +545,12 @@ Notes:
 - **Update 36 (done): code structure refactor** (Windows-only code behind `platform/`, log cleanup).
 - **Update 37 (done): own song identifier** (library landmarks plus optional Gemini guess).
 - **Update 38 (done): Linux version** (Debian/Ubuntu `.deb`, see "Linux").
+- **Update 39 (done): identifier fixes** (Gemini model from Google's list, miss diagnostics in `identify.log`).
+- **Update 40 (done): lyric timing is remembered per song** (`offsets.json` beside `picks.json`).
+- **Update 41 (done): full-screen plain lyrics follow the song, and a centred full screen when there are no lyrics.**
+- **Update 42 (done): Fetch lyrics and Fetch cover buttons on the Tools island, and a cover choice (the song's own, always a flower, or none; `"coverMode"` in `config.json`).**
+- **Update 43 (done): playback speed (Tools button, 0.5x to 2x, lyrics follow it) and a VLC playlist maker (Tools button, adds a folder's songs to VLC).**
+- **Update 44 (done): animated background for the full-screen lyrics** (video, gif or picture from your own files; gear button in the full-screen window).
 - Later: native Wayland, then 1.0.
 
 ## Linux (Update 38)

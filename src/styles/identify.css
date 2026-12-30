@@ -244,6 +244,9 @@ button.id-row {
   justify-content: center;
   gap: 4px;
   min-height: 34px;
+  /* Never wider than the island: a long lyric line is cut with "..." instead of stretching the row. */
+  width: 100%;
+  min-width: 0;
 }
 .tool,
 .tools .id-dot {

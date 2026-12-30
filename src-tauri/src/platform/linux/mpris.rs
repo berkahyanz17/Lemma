@@ -36,6 +36,8 @@ pub struct Raw {
     /// `Shuffle` / `LoopStatus` exist only on players that support them.
     pub shuffle: Option<bool>,
     pub loop_status: Option<String>,
+    /// `Rate` (playback speed), only on players that have it.
+    pub rate: Option<f64>,
 }
 
 /// "org.mpris.MediaPlayer2.chromium.instance4242" -> "chromium".
@@ -63,6 +65,14 @@ fn i(v: &Value) -> Option<i64> {
         Value::I32(x) => Some(i64::from(*x)),
         Value::U32(x) => Some(i64::from(*x)),
         Value::Value(inner) => i(inner),
+        _ => None,
+    }
+}
+
+fn f(v: &Value) -> Option<f64> {
+    match v {
+        Value::F64(x) => Some(*x),
+        Value::Value(inner) => f(inner),
         _ => None,
     }
 }
@@ -95,6 +105,7 @@ pub fn raw_from(props: &HashMap<String, OwnedValue>) -> Raw {
         can_prev: get("CanGoPrevious").and_then(b).unwrap_or(false),
         shuffle: get("Shuffle").and_then(b),
         loop_status: get("LoopStatus").and_then(s),
+        rate: get("Rate").and_then(f),
         ..Raw::default()
     };
     if let Some(Value::Dict(meta)) = get("Metadata") {
@@ -137,6 +148,7 @@ pub fn state_from(raw: &Raw, app: &str, key: &str) -> MediaState {
         repeat: repeat_of(raw.loop_status.as_deref()),
         can_shuffle: raw.shuffle.is_some() && raw.can_control,
         can_repeat: raw.loop_status.is_some() && raw.can_control,
+        rate: raw.rate.filter(|r| *r > 0.0).unwrap_or(1.0) as f32,
         ..Default::default()
     }
 }
@@ -390,6 +402,12 @@ impl Reader {
                 }
                 None => Ok(()),
             },
+            Cmd::Speed(rate) => match player.raw.rate {
+                Some(_) => proxy
+                    .set_property("Rate", f64::from(rate))
+                    .map_err(Into::into),
+                None => Ok(()),
+            },
             Cmd::Volume(_)
             | Cmd::Stop
             | Cmd::SetVolume(_)
@@ -571,5 +589,17 @@ mod tests {
         assert_eq!(st.title, "Quiet Song");
         assert_eq!(st.others.len(), 1, "the playing one is an extra island");
         *FOCUS_KEY.lock().unwrap() = None;
+    }
+
+    #[test]
+    fn the_rate_is_read_and_missing_means_normal_speed() {
+        let mut p = props("x", "Playing");
+        p.insert("Rate".into(), ov(Value::from(1.5f64)));
+        let raw = raw_from(&p);
+        assert_eq!(raw.rate, Some(1.5));
+        assert_eq!(state_from(&raw, "mpv", "mpv#0").rate, 1.5);
+        let none = raw_from(&props("x", "Playing"));
+        assert_eq!(none.rate, None);
+        assert_eq!(state_from(&none, "mpv", "mpv#0").rate, 1.0);
     }
 }

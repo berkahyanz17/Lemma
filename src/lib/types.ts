@@ -21,6 +21,8 @@ export interface MediaState {
   canRepeat: boolean;
   repeat: RepeatMode;
   volume: number;
+  /** Playback speed, 1 = normal. */
+  rate: number;
   /** VLC only: names of the next few playlist tracks. */
   upNext: string[];
   /** Other players that are playing too: each gets a small island. */
@@ -56,6 +58,10 @@ export interface Lyrics {
   plain?: boolean;
 }
 
+export type BgFit = "fill" | "fit" | "stretch" | "center";
+
+export type CoverMode = "original" | "flower" | "none";
+
 /** Live settings from the tray (config.json). */
 export interface Settings {
   lyrics: boolean;
@@ -80,6 +86,14 @@ export interface Settings {
   clickThrough: boolean;
   /** Look of the island, see styles/themes.css. */
   theme: ThemeName;
+  /** Which cover is drawn: the song's own (a flower when it has none), always a flower, or none. */
+  coverMode: CoverMode;
+  /** Animated background of the full-screen lyrics (a video or picture file) and how it looks. */
+  bgFile: string | null;
+  bgOpacity: number;
+  bgDim: number;
+  bgBlur: number;
+  bgFit: BgFit;
   /** The wheel has been used over the island, so the volume hint stays away. */
   volumeHintSeen: boolean;
 }
@@ -113,6 +127,7 @@ export const EMPTY_STATE: MediaState = {
   canRepeat: false,
   repeat: "off",
   volume: 0,
+  rate: 1,
   upNext: [],
   others: [],
   key: "",

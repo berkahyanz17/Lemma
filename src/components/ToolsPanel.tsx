@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { call } from "../lib/bridge";
 import { useHotkeys } from "../hooks/useHotkeys";
 import type { SetupKind } from "../lib/mode";
-import type { IdentifyState } from "../lib/types";
+import type { CoverMode, IdentifyState } from "../lib/types";
 import { IdentifyDot } from "./IdentifyPill";
 import { sleepLabel } from "../hooks/useSleep";
 
@@ -38,6 +38,11 @@ const ICON = {
   volUp: svg(<path d="M4 10v4h3l4 3.5v-11L7 10zM15 12h5M17.5 9.5v5" />),
   vlc: svg(<path d="M9 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 12h9M18 12v3M21 12v2" />),
   sleep: svg(<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5zM15 4h4l-4 4h4" />),
+  lyrics: svg(<path d="M5 6h14M5 11h9M5 16h12M5 21h6" />),
+  cover: svg(<path d="M5 5h14v14H5zM5 15l4-4 4 4 2-2 4 4M15.5 9.5h.01" />),
+  look: svg(<path d="M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM12 3c1.6 0 2.5 1.5 2.5 3.5S13.6 9.5 12 9.5 9.5 8.5 9.5 6.5 10.4 3 12 3zM12 21c-1.6 0-2.5-1.5-2.5-3.5s.9-3 2.5-3 2.5 1 2.5 3-.9 3.5-2.5 3.5zM3 12c0-1.6 1.5-2.5 3.5-2.5s3 .9 3 2.5-1 2.5-3 2.5S3 13.6 3 12zM21 12c0 1.6-1.5 2.5-3.5 2.5s-3-.9-3-2.5 1-2.5 3-2.5S21 10.4 21 12z" />),
+  speed: svg(<path d="M4 17a8 8 0 1 1 16 0M12 17l4-5M7 17h.01M17 17h.01M12 9h.01" />),
+  playlist: svg(<path d="M4 6h12M4 11h12M4 16h7M16 14v6M13 17h6" />),
   update: svg(<path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 16V8M8.5 11.5 12 8l3.5 3.5" />),
 };
 
@@ -45,6 +50,12 @@ export interface ToolsInfo {
   sleepLeft: number | null;
   vlc: boolean;
   autoSave: boolean;
+  /** Fetch lyrics / fetch cover art switches, and which cover is drawn. */
+  lyricsOn: boolean;
+  coversOn: boolean;
+  coverMode: CoverMode;
+  /** Playback speed of the song on show (1 = normal). */
+  rate: number;
   /** The lyric line that is on now (null = no timed lyrics for this song) and the timing offset. */
   lyricLine: string | null;
   offsetMs: number;
@@ -55,6 +66,7 @@ export interface ToolsInfo {
 }
 
 const act = (key: string) => () => void call("action_run", { key });
+const set = (key: string, value: boolean | string) => () => void call("look_set", { key, value });
 const tool = (id: string) => () => void call("tools_run", { id });
 
 /** The Tools island: every small action as an icon button, and a caption line that names the hovered one. */
@@ -80,6 +92,17 @@ export function ToolsPanel({ state, info }: { state: IdentifyState; info: ToolsI
       toggle: true,
     },
   ];
+  const coverLook: Record<CoverMode, string> = { original: "the song's own", flower: "always a flower", none: "none" };
+  const fetchers: Tool[] = [
+    { id: "fl", label: info.lyricsOn ? "Fetch lyrics: on" : "Fetch lyrics: off", desc: "Look the lyrics up online", icon: ICON.lyrics, run: set("lyrics", !info.lyricsOn), on: info.lyricsOn, toggle: true },
+    { id: "fc", label: info.coversOn ? "Fetch cover art: on" : "Fetch cover art: off", desc: "Look the cover up online", icon: ICON.cover, run: set("covers", !info.coversOn), on: info.coversOn, toggle: true },
+    { id: "cm", label: `Cover: ${coverLook[info.coverMode]}`, desc: "Tap to switch: own cover, flower, none", icon: ICON.look, run: set("coverMode", "next"), on: info.coverMode !== "original", toggle: true },
+  ];
+  const speedText = `${Number(info.rate.toFixed(2))}x`;
+  fetchers.push({ id: "sp", label: `Speed: ${speedText}`, desc: "Tap to change: 0.5x up to 2x", icon: ICON.speed, run: tool("speed"), on: Math.abs(info.rate - 1) > 0.01, toggle: true });
+  if (info.vlc) {
+    fetchers.push({ id: "pl", label: "Playlist from folder", desc: "Add a folder's songs to VLC", icon: ICON.playlist, run: tool("playlist") });
+  }
   const system: Tool[] = [
     { id: "vd", label: "Volume down", desc: "One step, like a wheel turn", key: "volumeDown", icon: ICON.volDown, run: () => info.volumeStep(-1) },
     { id: "vu", label: "Volume up", desc: "One step, like a wheel turn", key: "volumeUp", icon: ICON.volUp, run: () => info.volumeStep(1) },
@@ -133,6 +156,7 @@ export function ToolsPanel({ state, info }: { state: IdentifyState; info: ToolsI
         <IdentifyDot state={state} tip={identifyTip} desc="Listen to the PC audio and name the song" />
         {song.map(button)}
       </div>
+      <div className="tools-row">{fetchers.map(button)}</div>
       <div className="tools-row">
         {button(earlier)}
         <div className="lyr" aria-label="Lyrics timing">

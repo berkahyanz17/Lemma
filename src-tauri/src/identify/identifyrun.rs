@@ -196,7 +196,8 @@ fn once(app: &AppHandle, gen: u64) -> Outcome {
     if let (Some(dir), true) = (&store, learned > 0) {
         let mono = landmark::to_mono_8k(&samples, channels, rate);
         let clip = landmark::hashes(&mono);
-        if let Some((song, best)) = lmkstore::find(dir, &clip) {
+        let (hit, closest) = lmkstore::find_detail(dir, &clip);
+        if let Some((song, best)) = hit {
             write(Log::Identify, &format!(
                 "{tag}: library match {} - {} ({} votes of {} landmarks, {learned} songs learned)",
                 song.artist, song.title, best.votes, clip.len()
@@ -210,6 +211,7 @@ fn once(app: &AppHandle, gen: u64) -> Outcome {
             return matched(app, m, "library", false);
         }
         write(Log::Identify, &format!("{tag}: not in the library ({learned} songs learned, {} landmarks)", clip.len()));
+        write(Log::Identify, &format!("{tag}: {}", why_missed(dir, media.track(), closest)));
     }
 
     // 2. AcoustID: only whole-recording fingerprints, so it rarely knows a clip from mid-song.
@@ -280,6 +282,39 @@ fn once(app: &AppHandle, gen: u64) -> Outcome {
         s.message = "No match".into();
     });
     Outcome::NoMatch
+}
+
+/// One line for the log saying why the library found nothing: is the playing file learned at all,
+/// and how close the nearest song came (an accepted match needs 8 votes and 1.5x the runner-up).
+fn why_missed(
+    dir: &std::path::Path,
+    track: Option<(String, String, Option<std::path::PathBuf>)>,
+    closest: Option<lmkstore::Closest>,
+) -> String {
+    let file = match track {
+        Some((_, _, Some(p))) => {
+            let path = p.to_string_lossy().to_string();
+            if lmkstore::has(dir, &path) {
+                format!("the playing file is learned ({path})")
+            } else {
+                format!("the playing file is NOT learned ({path})")
+            }
+        }
+        Some(_) => "the player gives no file (a stream or a web player)".to_string(),
+        None => "nothing on screen".to_string(),
+    };
+    let near = match closest {
+        Some(c) => format!(
+            "closest song {} - {} with {} votes (runner-up {}, needs {})",
+            c.artist,
+            c.title,
+            c.votes,
+            c.runner_up,
+            landmark::MIN_VOTES
+        ),
+        None => "no song shares any landmark with the clip".to_string(),
+    };
+    format!("{file}; {near}")
 }
 
 /// Show a match. `source` is "library", "acoustid" or "guess"; only AcoustID matches can be saved.

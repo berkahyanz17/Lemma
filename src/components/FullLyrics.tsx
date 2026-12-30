@@ -1,13 +1,16 @@
 import { motion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useAccent } from "../hooks/useAccent";
+import { rateOf } from "../lib/rate";
+import { FullBackground } from "./FullBackground";
+import { BackgroundSetup } from "./BackgroundSetup";
 import { useArt } from "../hooks/useArt";
 import { useLyricIndex, useLyrics } from "../hooks/useLyrics";
 import { useMedia } from "../hooks/useMedia";
 import { useSettings } from "../hooks/useSettings";
 import { call, inTauri } from "../lib/bridge";
-import { centreOffset, clampShift, emphasis } from "../lib/fullscroll";
-import { appLabel, Art, Controls, PlainLyrics, Progress } from "./parts";
+import { centreOffset, clampShift, emphasis, plainTarget } from "../lib/fullscroll";
+import { appLabel, Art, Controls, Progress } from "./parts";
 
 /** After this long without the wheel, hand-scrolled lyrics glide back to the current line. */
 const RETURN_MS = 3000;
@@ -30,17 +33,25 @@ export default function FullLyrics() {
 
   const fetched = useLyrics(state.trackKey);
   const lyrics = settings.lyrics ? fetched : null;
-  const { art, shown: artShown } = useArt(state, settings.covers, lyrics);
+  const { art, shown: artShown } = useArt(state, settings.covers, lyrics, settings.coverMode);
   const colours = useAccent(art);
   const synced = lyrics && !lyrics.plain ? lyrics : null;
   const plainLines = lyrics?.plain ? lyrics.lines.map((l) => l.text) : null;
   const idx = useLyricIndex(synced, state, receivedAt, settings.lyricsOffsetMs);
   const lines = synced?.lines ?? [];
 
+  // The background settings panel (the gear): Esc closes it first, the window second.
+  const [panel, setPanel] = useState(false);
+  const panelRef = useRef(false);
+  panelRef.current = panel;
+
   // Esc closes. The window is focused when it opens, so this works without a click first.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
+      if (e.key === "Escape") {
+        if (panelRef.current) setPanel(false);
+        else close();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -89,6 +100,34 @@ export default function FullLyrics() {
     returnTimer.current = window.setTimeout(() => setShift(0), RETURN_MS);
   };
 
+  // Plain lyrics: follow the song's progress, let go for a while after the wheel is used.
+  const plainBox = useRef<HTMLDivElement>(null);
+  const plainHold = useRef(0);
+  useEffect(() => {
+    if (!plainLines) return;
+    const el = plainBox.current;
+    if (el) el.scrollTop = 0;
+    const move = () => {
+      const box = plainBox.current;
+      if (!box || performance.now() < plainHold.current) return;
+      const pos = state.positionMs + (state.playing ? (performance.now() - receivedAt) * rateOf(state) : 0);
+      box.scrollTo({ top: plainTarget(pos, state.durationMs, box.scrollHeight - box.clientHeight), behavior: "smooth" });
+    };
+    move();
+    const t = window.setInterval(move, 1000);
+    return () => window.clearInterval(t);
+  }, [plainLines, state.positionMs, state.playing, state.durationMs, state.rate, receivedAt]);
+
+  // Without lyrics the page is one centred stack (see .fl.bare).
+  const bare = !synced && !plainLines;
+  const [vh, setVh] = useState(window.innerHeight);
+  useEffect(() => {
+    const on = () => setVh(window.innerHeight);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  const note = settings.lyrics ? "No lyrics for this song" : "Lyrics are turned off";
+
   const seekToLine = (t: number) => media.seek(Math.max(0, t + settings.lyricsOffsetMs));
 
   const vlcModes =
@@ -100,23 +139,38 @@ export default function FullLyrics() {
     : undefined;
 
   return (
-    <div className={idle ? "fl idle" : "fl"} style={style}>
+    <div className={`fl${idle ? " idle" : ""}${bare ? " bare" : ""}`} style={style}>
+      <FullBackground settings={settings} playing={state.playing} />
+      <button type="button" className="fl-gear" onClick={() => setPanel((p) => !p)} aria-label="Background" title="Background (video or picture)">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M4 6h16v12H4zM4 15l4-4 4 4 3-3 5 5M15.5 9.5h.01" />
+        </svg>
+      </button>
+      {panel && <BackgroundSetup settings={settings} onClose={() => setPanel(false)} />}
       <button type="button" className="fl-close" onClick={close} aria-label="Close" title="Close (Esc)">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
           <path d="M6 6l12 12M18 6L6 18" />
         </svg>
       </button>
 
-      <header className="fl-head">
-        <Art src={artShown} size={64} radius={12} />
+      <motion.header className="fl-head" layout="position" transition={{ duration: 0.45, ease: [0.4, 0, 0.2, 1] }}>
+        <Art src={artShown} size={bare ? Math.round(vh * 0.3) : 64} radius={bare ? 20 : 12} />
         <div className="fl-meta">
           <div className="fl-title">{state.title || "Nothing playing"}</div>
           <div className="fl-artist">{state.artist || state.album || ""}</div>
           <div className="fl-app">{state.active ? appLabel(state.app) : ""}</div>
+          {bare && <div className="fl-note">{note}</div>}
         </div>
-      </header>
+      </motion.header>
 
-      <main className="fl-body" ref={box} onWheel={onWheel}>
+      <main
+        className="fl-body"
+        ref={box}
+        onWheel={(e) => {
+          if (plainLines) plainHold.current = performance.now() + RETURN_MS;
+          onWheel(e);
+        }}
+      >
         {synced ? (
           <motion.div
             className="fl-list"
@@ -141,15 +195,17 @@ export default function FullLyrics() {
             })}
           </motion.div>
         ) : plainLines ? (
-          <div className="fl-plain">
-            <PlainLyrics lines={plainLines} />
+          <div className="fl-plain" ref={plainBox}>
+            {plainLines.map((text, i) => (
+              <div key={i} className={text ? "pl" : "pl gap"}>
+                {text}
+              </div>
+            ))}
           </div>
-        ) : (
-          <div className="fl-empty">{settings.lyrics ? "No lyrics for this song" : "Lyrics are turned off"}</div>
-        )}
+        ) : null}
       </main>
 
-      <footer className="fl-foot">
+      <motion.footer className="fl-foot" layout="position" transition={{ duration: 0.45, ease: [0.4, 0, 0.2, 1] }}>
         <Progress state={state} receivedAt={receivedAt} running onSeek={media.seek} />
         <Controls
           playing={state.playing}
@@ -158,7 +214,7 @@ export default function FullLyrics() {
           onNext={media.next}
           vlc={vlcModes}
         />
-      </footer>
+      </motion.footer>
     </div>
   );
 }

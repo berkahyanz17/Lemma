@@ -57,6 +57,13 @@
 .fl button { cursor: pointer; }
 .fl.idle button { cursor: none; }
 
+/* The animated background sits behind everything (the page colour is still the .fl background). */
+.fl { isolation: isolate; }
+.fl-bg { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.fl-bg-media { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fl-bg-dim { position: absolute; inset: 0; background: #000; }
+
+.fl-gear,
 .fl-close {
   position: absolute;
   top: 3vh;
@@ -71,8 +78,54 @@
   color: rgb(var(--fg) / 0.7);
   transition: opacity 0.3s;
 }
+.fl-gear { right: calc(3vw + 52px); }
+.fl-gear:hover,
 .fl-close:hover { background: rgb(var(--fg) / 0.18); color: var(--ink); }
-.fl.idle .fl-close { opacity: 0; }
+.fl.idle .fl-close,
+.fl.idle .fl-gear { opacity: 0; }
+
+/* The background settings panel. */
+.bg-panel {
+  position: absolute;
+  top: calc(3vh + 56px);
+  right: 3vw;
+  width: 300px;
+  padding: 14px 16px 16px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--fl-panel, #16161b) 92%, transparent);
+  color: var(--ink);
+  border: 1px solid rgb(var(--fg) / 0.12);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.45);
+  font-size: 13px;
+  z-index: 5;
+}
+.bg-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: 14px; }
+.bg-x { border: 0; background: none; color: inherit; font-size: 20px; line-height: 1; padding: 0 4px; opacity: 0.6; }
+.bg-x:hover { opacity: 1; }
+.bg-file { color: rgb(var(--fg) / 0.6); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bg-buttons { display: flex; gap: 8px; }
+.bg-panel button:not(.bg-x) {
+  flex: 1;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: rgb(var(--fg) / 0.1);
+  color: var(--ink);
+  font: inherit;
+}
+.bg-panel button:not(.bg-x):hover { background: rgb(var(--fg) / 0.2); }
+.bg-row { display: grid; grid-template-columns: 62px 1fr 46px; align-items: center; gap: 8px; }
+.bg-label { color: rgb(var(--fg) / 0.7); }
+.bg-val { text-align: right; color: rgb(var(--fg) / 0.6); font-variant-numeric: tabular-nums; }
+.bg-row input[type="range"] { width: 100%; accent-color: var(--accent-use, #e8c33a); }
+.bg-fits { display: flex; gap: 6px; }
+.bg-fits button { padding: 6px 4px; }
+.bg-fits button.on { background: var(--accent-use, #e8c33a); color: #111; font-weight: 600; }
+.bg-note { font-size: 11px; color: rgb(var(--fg) / 0.45); }
 
 .fl-head {
   width: min(900px, 100%);
@@ -131,17 +184,25 @@
 .fl-line.gap { font-size: clamp(16px, 1.4vw, 22px); padding: 0.15em 0; }
 .fl-line:hover { opacity: 0.9 !important; }
 
-.fl-plain { height: 100%; overflow-y: auto; padding: 0 2vw 6vh; font-size: clamp(16px, 1.5vw, 22px); }
-.fl-plain .pl { padding: 0.2em 0; line-height: 1.35; }
+.fl-plain { height: 100%; overflow-y: auto; padding: 8vh 2vw 14vh; font-size: clamp(16px, 1.5vw, 22px); scrollbar-width: none; }
+.fl-plain::-webkit-scrollbar { display: none; }
+.fl-plain .pl { padding: 0.2em 0; line-height: 1.35; font-weight: 550; color: rgb(var(--fg) / 0.85); }
 .fl-plain .pl.gap { height: 0.8em; padding: 0; }
-.fl-empty {
-  height: 100%;
-  display: grid;
-  place-items: center;
-  font-size: clamp(16px, 1.6vw, 24px);
-  font-weight: 500;
-  color: rgb(var(--fg) / 0.4);
+
+/* No lyrics for the song: one centred stack, nothing hugging the top and bottom with a hole between. */
+.fl.bare { justify-content: center; gap: 5vh; }
+.fl.bare .fl-body { display: none; }
+.fl.bare .fl-head {
+  width: min(620px, 100%);
+  flex-direction: column;
+  text-align: center;
+  gap: 3vh;
 }
+.fl.bare .fl-title { font-size: clamp(24px, 2.6vw, 40px); }
+.fl.bare .fl-artist { font-size: clamp(16px, 1.5vw, 24px); }
+.fl.bare .fl-meta { max-width: 100%; }
+.fl.bare .fl-foot { width: min(620px, 100%); }
+.fl-note { margin-top: 10px; font-size: 13px; color: rgb(var(--fg) / 0.4); }
 
 .fl-foot { width: min(900px, 100%); padding: 0 2vw; box-sizing: border-box; }
 .fl-foot .progress { margin-bottom: 1.2vh; }

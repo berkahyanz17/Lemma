@@ -72,6 +72,7 @@ impl Reader {
             duration_ms: DURATION_MS,
             art: None,
             key: "demo#0".into(),
+            rate: 1.0,
             ..Default::default()
         }
     }

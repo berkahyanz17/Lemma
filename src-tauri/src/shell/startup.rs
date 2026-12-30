@@ -170,6 +170,64 @@ pub fn pick_folder() -> Option<std::path::PathBuf> {
     (!text.is_empty()).then(|| std::path::PathBuf::from(text))
 }
 
+/// Pick a video or picture for the full-screen background (Update 44). Blocks until closed.
+#[cfg(windows)]
+pub fn pick_media() -> Option<std::path::PathBuf> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let script = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \
+        Add-Type -AssemblyName System.Windows.Forms; \
+        $owner = New-Object System.Windows.Forms.Form -Property @{TopMost = $true}; \
+        $dialog = New-Object System.Windows.Forms.OpenFileDialog; \
+        $dialog.Title = 'Choose a video or picture for the background'; \
+        $dialog.Filter = 'Video and pictures|*.mp4;*.webm;*.m4v;*.mov;*.gif;*.png;*.jpg;*.jpeg;*.webp|All files|*.*'; \
+        if ($dialog.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) \
+        { [Console]::Out.Write($dialog.FileName) }";
+    let out = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-STA", "-Command", script])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let text = text.trim();
+    (!text.is_empty()).then(|| std::path::PathBuf::from(text))
+}
+
+/// Same on Linux: zenity (GNOME) or kdialog (KDE).
+#[cfg(not(windows))]
+pub fn pick_media() -> Option<std::path::PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        let tries: [(&str, &[&str]); 2] = [
+            (
+                "zenity",
+                &[
+                    "--file-selection",
+                    "--title=Choose a video or picture for the background",
+                    "--file-filter=Video and pictures | *.mp4 *.webm *.m4v *.mov *.gif *.png *.jpg *.jpeg *.webp",
+                ],
+            ),
+            (
+                "kdialog",
+                &["--getopenfilename", ".", "*.mp4 *.webm *.m4v *.mov *.gif *.png *.jpg *.jpeg *.webp|Video and pictures"],
+            ),
+        ];
+        for (program, args) in tries {
+            if let Ok(out) = std::process::Command::new(program).args(args).output() {
+                let text = String::from_utf8_lossy(&out.stdout);
+                let text = text.trim();
+                if out.status.success() && !text.is_empty() {
+                    return Some(std::path::PathBuf::from(text));
+                }
+                if out.status.code() == Some(1) {
+                    return None; // the person cancelled
+                }
+            }
+        }
+    }
+    None
+}
+
 /// The desktop's own folder picker: zenity (GNOME) or kdialog (KDE). Blocks until closed.
 #[cfg(not(windows))]
 pub fn pick_folder() -> Option<std::path::PathBuf> {

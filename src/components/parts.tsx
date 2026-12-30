@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { call, inTauri } from "../lib/bridge";
 import { useHotkeys, withKey } from "../hooks/useHotkeys";
 import { subscribeBands } from "../lib/viz";
+import { rateOf } from "../lib/rate";
 import type { MediaState, RepeatMode } from "../lib/types";
 
 /** Wheel notch size for seeking, and the shortest time between two seeks (trackpads fire a lot). */
@@ -151,7 +152,7 @@ export function Progress({ state, receivedAt, running, onSeek, onNext }: Progres
 
   useEffect(() => {
     const paint = () => {
-      const elapsed = state.playing ? performance.now() - receivedAt : 0;
+      const elapsed = state.playing ? (performance.now() - receivedAt) * rateOf(state) : 0;
       let pos = state.positionMs + elapsed;
       if (state.durationMs > 0) pos = Math.min(pos, state.durationMs);
       const frac = state.durationMs > 0 ? pos / state.durationMs : 0;
@@ -182,7 +183,7 @@ export function Progress({ state, receivedAt, running, onSeek, onNext }: Progres
     const now = performance.now();
     if (!seekable || e.deltaY === 0 || now - lastWheel.current < WHEEL_GAP_MS) return;
     lastWheel.current = now;
-    const elapsed = state.playing ? now - receivedAt : 0;
+    const elapsed = state.playing ? (now - receivedAt) * rateOf(state) : 0;
     const pos = Math.min(state.durationMs, state.positionMs + elapsed);
     const target = pos + (e.deltaY < 0 ? WHEEL_SEEK_MS : -WHEEL_SEEK_MS);
     onSeek(Math.round(Math.min(state.durationMs, Math.max(0, target))));

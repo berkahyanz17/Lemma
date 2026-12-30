@@ -299,7 +299,7 @@ fn spawn_watcher(app: AppHandle, window: WebviewWindow) {
 const OFFSET_STEP_MS: i64 = 250;
 
 /// Apply a settings change: save it, tell the UI, move the window if needed.
-fn apply(app: &AppHandle, change: impl FnOnce(&mut Config)) -> Config {
+pub(crate) fn apply(app: &AppHandle, change: impl FnOnce(&mut Config)) -> Config {
     let config = app.state::<Settings>().update(change);
     app.state::<OverlayState>()
         .click_through
@@ -313,6 +313,12 @@ fn apply(app: &AppHandle, change: impl FnOnce(&mut Config)) -> Config {
 
 fn align_text(config: &Config) -> String {
     format!("Layout: {} (click to switch)", config.align.label())
+}
+
+/// Put a lyric timing in place for every window (a song came on with its own saved timing).
+pub fn set_offset(app: &AppHandle, ms: i64) {
+    let c = apply(app, |c| c.lyrics_offset_ms = ms);
+    retext(app, Action::ResetTiming, offset_text(c.lyrics_offset_ms));
 }
 
 fn offset_text(ms: i64) -> String {
@@ -359,6 +365,8 @@ pub struct TrayHandles {
     viz: CheckMenuItem<Wry>,
     queue: CheckMenuItem<Wry>,
     identify: CheckMenuItem<Wry>,
+    lyrics: CheckMenuItem<Wry>,
+    covers: CheckMenuItem<Wry>,
     themes: Vec<(Theme, CheckMenuItem<Wry>)>,
 }
 
@@ -479,6 +487,27 @@ pub fn look_set(app: AppHandle, key: String, value: serde_json::Value) {
             let c = apply(&app, |c| c.queue_island = b);
             let _ = tray.queue.set_checked(c.queue_island);
         }
+        ("lyrics", Some(b)) => {
+            let c = apply(&app, |c| c.lyrics = b);
+            let _ = tray.lyrics.set_checked(c.lyrics);
+        }
+        ("covers", Some(b)) => {
+            let c = apply(&app, |c| c.covers = b);
+            let _ = tray.covers.set_checked(c.covers);
+        }
+        ("coverMode", None) => {
+            // "next" steps through original, flower, none; a name sets it.
+            let text = value.as_str().unwrap_or("");
+            let current = app.state::<Settings>().get().cover_mode;
+            let mode = if text == "next" {
+                Some(current.next())
+            } else {
+                settings::CoverMode::parse(text)
+            };
+            if let Some(m) = mode {
+                apply(&app, |c| c.cover_mode = m);
+            }
+        }
         ("theme", None) => {
             if let Some(t) = value.as_str().and_then(Theme::parse) {
                 let c = apply(&app, |c| c.theme = t);
@@ -497,11 +526,55 @@ pub fn action_run(app: AppHandle, key: String) {
     }
 }
 
+/// Tools > "Playlist from folder": choose a folder, add its songs to VLC's playlist (the first one
+/// plays when nothing was playing). Runs on its own thread: the folder dialog blocks.
+fn playlist_from_folder(app: &AppHandle) {
+    use crate::library::playlist;
+    use crate::shell::log::{write, Log};
+    let Some(dir) = crate::shell::startup::pick_folder() else {
+        return;
+    };
+    let songs = playlist::scan(&dir, 3000);
+    if songs.is_empty() {
+        flash(app, "No songs found", &dir.to_string_lossy());
+        return;
+    }
+    flash(app, "Adding to VLC...", &format!("{} songs", songs.len()));
+    let start = !app.state::<crate::media::MediaHandle>().playing();
+    let r = playlist::add(&crate::media::vlc::Config::load(), &songs, start);
+    write(
+        Log::Lyrics,
+        &format!(
+            "playlist from {}: {} added, {} failed{}",
+            dir.display(),
+            r.added,
+            r.failed,
+            if r.gave_up { " (VLC stopped answering)" } else { "" }
+        ),
+    );
+    if r.gave_up {
+        flash(app, "VLC isn't answering", "Check VLC setup");
+    } else {
+        flash(app, "Added to VLC", &format!("{} songs", r.added));
+    }
+}
+
 /// The Tools island's buttons that have no hotkey action behind them.
 #[tauri::command]
 pub fn tools_run(app: AppHandle, id: String) {
     match id.as_str() {
         "name-file" => crate::fingerprint::fingerprintrun::name_current(&app),
+        "speed" => {
+            let media = app.state::<crate::media::MediaHandle>();
+            let next = crate::media::model::next_speed(media.rate());
+            media.send(crate::media::model::Cmd::Speed(next));
+            flash_for(&app, "Speed", &format!("{next}x"), Some(1200));
+        }
+        "playlist" => {
+            let _ = std::thread::Builder::new()
+                .name("playlist".into())
+                .spawn(move || playlist_from_folder(&app));
+        }
         "update" => crate::update::updaterun::click_from_ui(&app),
         "save-now" => {
             let Some(song) = app.state::<crate::media::MediaHandle>().current_song() else {
@@ -531,6 +604,7 @@ pub fn run_action(app: &AppHandle, action: Action) {
     let nudge = |delta: i64| {
         let c = apply(app, |c| c.lyrics_offset_ms += delta);
         retext(app, Action::ResetTiming, offset_text(c.lyrics_offset_ms));
+        crate::library::offsetrun::save(app, c.lyrics_offset_ms);
     };
     match action {
         Action::ShowHide => {
@@ -555,6 +629,7 @@ pub fn run_action(app: &AppHandle, action: Action) {
         Action::ResetTiming => {
             let c = apply(app, |c| c.lyrics_offset_ms = 0);
             retext(app, Action::ResetTiming, offset_text(c.lyrics_offset_ms));
+            crate::library::offsetrun::save(app, 0);
         }
         Action::Monitor => {
             let (names, primary) = monitors(app);
@@ -838,6 +913,8 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         viz: viz.clone(),
         queue: queue.clone(),
         identify: identify_island.clone(),
+        lyrics: lyrics.clone(),
+        covers: covers.clone(),
         themes: theme_items,
     });
 

@@ -83,6 +83,40 @@ impl Theme {
 }
 
 /// Where the island sits and how extra pills (Up next, ...) are arranged around the main one.
+/// Which cover the islands draw (Update 42). Original = the song's own cover, a generated flower
+/// when it has none; Flower = always the generated flower; None = no picture, just the note.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CoverMode {
+    #[default]
+    Original,
+    Flower,
+    None,
+}
+
+impl CoverMode {
+    pub const ALL: [CoverMode; 3] = [CoverMode::Original, CoverMode::Flower, CoverMode::None];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            CoverMode::Original => "original",
+            CoverMode::Flower => "flower",
+            CoverMode::None => "none",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<CoverMode> {
+        let t = text.trim().to_ascii_lowercase();
+        CoverMode::ALL.into_iter().find(|m| m.key() == t)
+    }
+
+    /// The next one in the list, wrapping around.
+    pub fn next(self) -> CoverMode {
+        let at = CoverMode::ALL.iter().position(|m| *m == self).unwrap_or(0);
+        CoverMode::ALL[(at + 1) % CoverMode::ALL.len()]
+    }
+}
+
 /// Left / Right put the window flush with that screen edge; the others centre it. The pill
 /// positions inside the window are the UI's job (src/lib/arrange.ts).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -202,6 +236,15 @@ pub struct Config {
     /// The island ignores the mouse and fades to half while the cursor is over it.
     pub click_through: bool,
     pub theme: Theme,
+    /// Which cover the islands draw (original, flower, none).
+    pub cover_mode: CoverMode,
+    /// Animated background of the full-screen lyrics: the file (video or picture), how strong it
+    /// shows (0..100), how much it is darkened (0..100), blur in px, and how it fills the screen.
+    pub bg_file: Option<PathBuf>,
+    pub bg_opacity: u8,
+    pub bg_dim: u8,
+    pub bg_blur: u8,
+    pub bg_fit: crate::background::Fit,
     /// The wheel was used over the island once, so the "Scroll to change volume" hint stays away.
     pub volume_hint_seen: bool,
     /// Hotkey overrides from config.json (`"hotkeys": {"retry": "Ctrl+Alt+F5"}`). Read only, never written by the app.
@@ -229,6 +272,12 @@ impl Default for Config {
             gemini_key: None,
             click_through: false,
             theme: Theme::Default,
+            cover_mode: CoverMode::Original,
+            bg_file: None,
+            bg_opacity: crate::background::DEFAULT_OPACITY,
+            bg_dim: crate::background::DEFAULT_DIM,
+            bg_blur: 0,
+            bg_fit: crate::background::Fit::Fill,
             volume_hint_seen: false,
             hotkeys: Default::default(),
         }
@@ -320,6 +369,36 @@ impl Config {
         {
             c.theme = t;
         }
+        if let Some(m) = v
+            .get("coverMode")
+            .and_then(Value::as_str)
+            .and_then(CoverMode::parse)
+        {
+            c.cover_mode = m;
+        }
+        if let Some(p) = v
+            .get("bgFile")
+            .and_then(Value::as_str)
+            .filter(|p| !p.trim().is_empty())
+        {
+            c.bg_file = Some(PathBuf::from(p));
+        }
+        if let Some(n) = v.get("bgOpacity").and_then(Value::as_i64) {
+            c.bg_opacity = crate::background::clamp_percent(n);
+        }
+        if let Some(n) = v.get("bgDim").and_then(Value::as_i64) {
+            c.bg_dim = crate::background::clamp_percent(n);
+        }
+        if let Some(n) = v.get("bgBlur").and_then(Value::as_i64) {
+            c.bg_blur = crate::background::clamp_blur(n);
+        }
+        if let Some(f) = v
+            .get("bgFit")
+            .and_then(Value::as_str)
+            .and_then(crate::background::Fit::parse)
+        {
+            c.bg_fit = f;
+        }
         if let Some(map) = v.get("hotkeys").and_then(Value::as_object) {
             for (k, val) in map {
                 if let Some(text) = val.as_str() {
@@ -371,6 +450,17 @@ impl Config {
             ),
             ("clickThrough", json!(self.click_through)),
             ("theme", json!(self.theme.key())),
+            ("coverMode", json!(self.cover_mode.key())),
+            (
+                "bgFile",
+                self.bg_file
+                    .as_ref()
+                    .map_or(Value::Null, |p| json!(p.to_string_lossy())),
+            ),
+            ("bgOpacity", json!(self.bg_opacity)),
+            ("bgDim", json!(self.bg_dim)),
+            ("bgBlur", json!(self.bg_blur)),
+            ("bgFit", json!(self.bg_fit.key())),
             ("volumeHintSeen", json!(self.volume_hint_seen)),
         ]
     }
@@ -796,5 +886,41 @@ mod tests {
             .patch()
             .iter()
             .any(|(k, v)| *k == "theme" && v == &json!("midnight")));
+    }
+
+    #[test]
+    fn the_cover_mode_is_read_cycled_and_saved() {
+        assert_eq!(CoverMode::default(), CoverMode::Original);
+        assert_eq!(Config::from_json(&json!({})).cover_mode, CoverMode::Original);
+        assert_eq!(Config::from_json(&json!({"coverMode": "banana"})).cover_mode, CoverMode::Original);
+        let c = Config::from_json(&json!({"coverMode": " Flower "}));
+        assert_eq!(c.cover_mode, CoverMode::Flower);
+        assert!(c.patch().iter().any(|(k, v)| *k == "coverMode" && v == &json!("flower")));
+        let mut m = CoverMode::Original;
+        let mut seen = vec![];
+        for _ in 0..3 {
+            m = m.next();
+            seen.push(m);
+        }
+        assert_eq!(seen, [CoverMode::Flower, CoverMode::None, CoverMode::Original]);
+    }
+
+    #[test]
+    fn the_background_settings_are_read_clamped_and_saved() {
+        let d = Config::from_json(&json!({}));
+        assert_eq!((d.bg_file.clone(), d.bg_opacity, d.bg_dim, d.bg_blur), (None, 70, 35, 0));
+        assert_eq!(d.bg_fit, crate::background::Fit::Fill);
+        let c = Config::from_json(&json!({
+            "bgFile": "/v/loop.mp4", "bgOpacity": 150, "bgDim": -3, "bgBlur": 99, "bgFit": "center"
+        }));
+        assert_eq!(c.bg_file.as_deref(), Some(Path::new("/v/loop.mp4")));
+        assert_eq!((c.bg_opacity, c.bg_dim, c.bg_blur), (100, 0, 40));
+        assert_eq!(c.bg_fit, crate::background::Fit::Center);
+        let blank = Config::from_json(&json!({"bgFile": "  "}));
+        assert_eq!(blank.bg_file, None);
+        let patch = c.patch();
+        assert!(patch.iter().any(|(k, v)| *k == "bgFile" && v == &json!("/v/loop.mp4")));
+        assert!(patch.iter().any(|(k, v)| *k == "bgFit" && v == &json!("center")));
+        assert!(d.patch().iter().any(|(k, v)| *k == "bgFile" && v.is_null()), "no file removes the key");
     }
 }

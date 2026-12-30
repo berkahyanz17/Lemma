@@ -197,6 +197,9 @@ impl Reader {
             | Cmd::Volume(_)
             | Cmd::Stop
             | Cmd::SetVolume(_) => return,
+            Cmd::Speed(rate) => session
+                .TryChangePlaybackRateAsync(f64::from(rate))
+                .and_then(|op| op.get()),
         };
     }
 
@@ -242,9 +245,9 @@ impl Reader {
             .map(|s| s == Status::Playing)
             .unwrap_or(false);
 
-        let (position_ms, duration_ms) = timeline(&session, playing);
-
         let modes = modes(&session);
+        let (position_ms, duration_ms) = timeline(&session, playing, modes.rate);
+
         let mut state = MediaState {
             active: !title.is_empty() || !artist.is_empty(),
             title,
@@ -260,6 +263,7 @@ impl Reader {
             repeat: modes.repeat,
             can_shuffle: modes.can_shuffle,
             can_repeat: modes.can_repeat,
+            rate: modes.rate,
             ..Default::default()
         };
         state.others = self.others(&rest, &state);
@@ -280,6 +284,8 @@ struct Modes {
     can_repeat: bool,
     shuffle: bool,
     repeat: Repeat,
+    /// Playback speed the session reports (1.0 when it doesn't say).
+    rate: f32,
 }
 
 fn modes(session: &Session) -> Modes {
@@ -311,12 +317,18 @@ fn modes(session: &Session) -> Modes {
                 _ => Repeat::Off,
             })
             .unwrap_or(Repeat::Off),
+        rate: info
+            .PlaybackRate()
+            .ok()
+            .and_then(|r| r.Value().ok())
+            .filter(|r| *r > 0.0)
+            .unwrap_or(1.0) as f32,
     }
 }
 
 /// Position and duration in milliseconds. While playing, the reported position
 /// is extrapolated from `LastUpdatedTime`, since apps only refresh it sporadically.
-fn timeline(session: &Session, playing: bool) -> (u64, u64) {
+fn timeline(session: &Session, playing: bool, rate: f32) -> (u64, u64) {
     let Ok(t) = session.GetTimelineProperties() else {
         return (0, 0);
     };
@@ -327,8 +339,9 @@ fn timeline(session: &Session, playing: bool) -> (u64, u64) {
 
     let duration = (end - start).max(0);
     let mut position = (pos - start).max(0);
+    let rate = if rate > 0.0 { rate } else { 1.0 };
     if playing && updated > 0 {
-        position += (now_ticks() - updated).max(0);
+        position += ((now_ticks() - updated).max(0) as f64 * f64::from(rate)) as i64;
     }
     if duration > 0 {
         position = position.min(duration);

@@ -152,11 +152,33 @@ pub fn count(dir: &Path) -> usize {
         .unwrap_or(0)
 }
 
+/// Is a file for this exact song path stored (whatever its size)?
+pub fn has(dir: &Path, song_path: &str) -> bool {
+    file_for(dir, song_path).is_file()
+}
+
 /// Compare a clip with every stored song. Returns the song and the votes.
 pub fn find(dir: &Path, clip: &[(u32, u32)]) -> Option<(Song, Best)> {
+    find_detail(dir, clip).0
+}
+
+/// What the closest song was, for the log when nothing was accepted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Closest {
+    pub title: String,
+    pub artist: String,
+    pub votes: u32,
+    pub runner_up: u32,
+}
+
+/// Like `find`, plus the closest song even when it was not accepted.
+pub fn find_detail(dir: &Path, clip: &[(u32, u32)]) -> (Option<(Song, Best)>, Option<Closest>) {
     let mut index = ClipIndex::new(clip);
     let mut songs: Vec<Song> = Vec::new();
-    for entry in fs::read_dir(dir).ok()?.filter_map(Result::ok) {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return (None, None);
+    };
+    for entry in rd.filter_map(Result::ok) {
         if entry.path().extension().is_none_or(|x| x != "lmk") {
             continue;
         }
@@ -169,8 +191,18 @@ pub fn find(dir: &Path, clip: &[(u32, u32)]) -> Option<(Song, Best)> {
         index.vote(songs.len() as u32, entries.into_iter());
         songs.push(song);
     }
-    let best = index.best()?;
-    songs.get(best.track as usize).cloned().map(|s| (s, best))
+    let closest = index.top().and_then(|(b, second)| {
+        songs.get(b.track as usize).map(|s| Closest {
+            title: s.title.clone(),
+            artist: s.artist.clone(),
+            votes: b.votes,
+            runner_up: second,
+        })
+    });
+    let found = index
+        .best()
+        .and_then(|b| songs.get(b.track as usize).cloned().map(|s| (s, b)));
+    (found, closest)
 }
 
 #[cfg(test)]

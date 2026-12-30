@@ -224,6 +224,13 @@ impl ClipIndex {
     /// The track with the most votes at one offset (neighbouring offsets count too), if it has
     /// enough and clearly beats every other track.
     pub fn best(&self) -> Option<Best> {
+        let (first, second) = self.top()?;
+        (first.votes >= MIN_VOTES && first.votes * 2 >= second * 3).then_some(first)
+    }
+
+    /// The leading track and the runner-up's votes, whatever they are (for the log when nothing
+    /// is accepted).
+    pub fn top(&self) -> Option<(Best, u32)> {
         let score = |track: u32, off: i64| -> u32 {
             (off - 1..=off + 1)
                 .map(|o| self.votes.get(&(track, o)).copied().unwrap_or(0))
@@ -242,11 +249,14 @@ impl ClipIndex {
         ranked.sort_by(|a, b| b.1.cmp(&a.1));
         let first = *ranked.first()?;
         let second = ranked.get(1).map_or(0, |r| r.1);
-        (first.1 >= MIN_VOTES && first.1 * 2 >= second * 3).then_some(Best {
-            track: first.0,
-            votes: first.1,
-            offset: first.2,
-        })
+        Some((
+            Best {
+                track: first.0,
+                votes: first.1,
+                offset: first.2,
+            },
+            second,
+        ))
     }
 }
 

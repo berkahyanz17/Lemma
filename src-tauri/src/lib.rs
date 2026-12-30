@@ -1,6 +1,7 @@
 use tauri::Manager;
 
 // One folder per feature, see CLAUDE.md "Layout" for what lives where.
+mod background;
 mod cover;
 mod download;
 mod fingerprint;
@@ -53,6 +54,7 @@ pub fn run() {
             viz::vizrun::start(app.handle());
             sleep::sleeprun::start(app.handle());
             identify::indexrun::start(app.handle());
+            background::bgrun::allow(app.handle());
             shell::overlay::setup(app)?;
             // After the tray exists: hotkeys use its items.
             #[cfg(any(windows, target_os = "linux"))]
@@ -105,6 +107,9 @@ pub fn run() {
             shell::overlay::look_set,
             shell::overlay::action_run,
             shell::overlay::tools_run,
+            background::bgrun::bg_pick,
+            background::bgrun::bg_clear,
+            background::bgrun::bg_set,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the lemma app");

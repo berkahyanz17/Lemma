@@ -44,6 +44,14 @@ impl MediaHandle {
             .unwrap_or_default()
     }
 
+    /// The playback speed of the last published state (1.0 when unknown).
+    pub fn rate(&self) -> f32 {
+        self.state
+            .lock()
+            .map(|s| if s.rate > 0.0 { s.rate } else { 1.0 })
+            .unwrap_or(1.0)
+    }
+
     /// Is something playing right now?
     pub fn playing(&self) -> bool {
         self.state
@@ -343,6 +351,7 @@ fn run(
     let mut trigger = Trigger::default();
     let mut named = crate::fingerprint::fingerprintrun::Applied::default();
     let mut last_poll = Instant::now();
+    let mut timing_for = String::new();
     let mut seen_epoch = RETRY_EPOCH.load(Ordering::Relaxed);
     let mut seen_vlc = VLC_RELOAD.load(Ordering::Relaxed);
 
@@ -365,6 +374,11 @@ fn run(
         named.apply(&app, &mut next);
         crate::fingerprint::fingerprintrun::maybe_auto(&app, &next, named.named());
         next.track_key = next.compute_track_key();
+        // Each song has its own lyric timing: bring it back when the song changes.
+        if next.active && !next.track_key.is_empty() && timing_for != next.track_key {
+            timing_for = next.track_key.clone();
+            crate::library::offsetrun::restore(&app, &next);
+        }
         if app.state::<Settings>().get().up_next {
             fill_up_next(&reader.vlc, &mut next, &mut up_next);
         }

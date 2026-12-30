@@ -162,6 +162,8 @@ pub struct MediaState {
     pub can_shuffle: bool,
     pub can_repeat: bool,
     pub volume: u8,
+    /// Playback speed (1.0 = normal). 0 or missing means 1.0; the UI scales the position clock by it.
+    pub rate: f32,
     /// VLC only: display names of the next few playlist tracks ("Up next"), empty when unknown.
     pub up_next: Vec<String>,
     /// Other players that are playing too (other Windows sessions, VLC while another one is on show).
@@ -209,6 +211,7 @@ impl MediaState {
             can_shuffle,
             can_repeat,
             volume,
+            rate,
             up_next,
             others,
             key,
@@ -222,6 +225,7 @@ impl MediaState {
             && *can_shuffle == other.can_shuffle
             && *can_repeat == other.can_repeat
             && *volume == other.volume
+            && *rate == other.rate
             && *up_next == other.up_next
             && *others == other.others
             && *key == other.key
@@ -234,6 +238,19 @@ impl MediaState {
             && *duration_ms == other.duration_ms
             && *art == other.art
     }
+}
+
+/// The speeds the Tools button steps through.
+pub const SPEEDS: [f32; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+
+/// The next speed up from `current`, wrapping from the fastest back to the slowest.
+pub fn next_speed(current: f32) -> f32 {
+    let now = if current > 0.0 { current } else { 1.0 };
+    SPEEDS
+        .iter()
+        .copied()
+        .find(|s| *s > now + 0.01)
+        .unwrap_or(SPEEDS[0])
 }
 
 /// Playback commands sent from the UI to the media thread.
@@ -251,6 +268,8 @@ pub enum Cmd {
     Stop,
     /// VLC only: set the volume to a raw value (0..512, 256 = 100%); used by the sleep timer's fade.
     SetVolume(i32),
+    /// Set the playback speed (1.0 = normal); players that can't change it ignore it.
+    Speed(f32),
     /// Show the other player (handled by the media thread, not by the players).
     SwitchSource,
     /// Show the Windows media session (not VLC), handled by the media thread.
@@ -515,5 +534,17 @@ mod tests {
             "an open setup panel takes the mouse"
         );
         assert!(ignore_mouse(true, true, false));
+    }
+
+    #[test]
+    fn the_speed_button_steps_up_and_wraps() {
+        assert_eq!(next_speed(1.0), 1.25);
+        assert_eq!(next_speed(0.0), 1.25);
+        assert_eq!(next_speed(0.5), 0.75);
+        assert_eq!(next_speed(1.2), 1.25);
+        assert_eq!(next_speed(1.2499), 1.5, "close enough to 1.25 counts as 1.25");
+        assert_eq!(next_speed(2.0), 0.5);
+        assert_eq!(next_speed(3.0), 0.5);
+        assert_eq!(next_speed(1.1), 1.25);
     }
 }

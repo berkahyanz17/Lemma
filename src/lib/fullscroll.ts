@@ -15,6 +15,16 @@ export function emphasis(distance: number): { opacity: number } {
   return { opacity: Math.max(0.14, start - (d - 1) * 0.08) };
 }
 
+/** Plain (untimed) lyrics follow the song's progress. The first and last bit of a song are usually
+ *  music without words, so the text starts moving at 6% and has reached the end by 94%.
+ *  Returns the scrollTop for a text of `scrollable` pixels (scrollHeight - clientHeight). */
+export function plainTarget(positionMs: number, durationMs: number, scrollable: number): number {
+  if (durationMs <= 0 || scrollable <= 0) return 0;
+  const p = positionMs / durationMs;
+  const f = Math.min(1, Math.max(0, (p - 0.06) / 0.88));
+  return Math.round(f * scrollable);
+}
+
 /** Wheel movement that moves the lyrics by hand is limited to what the list can scroll. */
 export function clampShift(shift: number, listHeight: number, boxHeight: number): number {
   const reach = Math.max(0, listHeight / 2 + boxHeight / 2);

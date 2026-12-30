@@ -1,10 +1,16 @@
-# Lemma: current state (v0.38)
+# Lemma: current state (v0.44)
 
 Windows "dynamic island" media overlay. Tauri 2 (Rust + WebView2), React 19 + TypeScript + Vite + Motion.
 Repo: github.com/berkahyanz17/Lemma. CI publishes a release on every push to `main` (version = `VERSION` + run number).
 
 ## What it does
 
+- Update 44: animated background (video/gif/picture) with opacity, shadow, blur, fit, set from a gear in the full-screen lyrics.
+- Update 43: playback speed button (VLC, MPRIS, Windows sessions) with lyric clocks scaled by it; "Playlist from folder" adds a folder's songs to VLC.
+- Update 42: Tools island has Fetch lyrics / Fetch cover toggles and a cover-look button (`coverMode`: original, flower, none).
+- Update 41: full-screen plain lyrics auto-scroll; full screen without lyrics is one centred stack; Tools lyric row no longer overflows.
+- Update 40: lyric timing (earlier/later) is saved per song in `offsets.json` and restored when the song changes.
+- Update 39: Gemini model picked from Google's list (2.5-flash gave 404); library misses log why (file learned? closest votes).
 - Linux (v0.38): `platform/linux/{mpris,audio,sys,autostart,gnome}.rs` (zbus MPRIS, parec, pactl, autostart .desktop, GNOME custom shortcuts via gsettings), `lemma --hotkey N` forwarded over the loopback port, `.deb` CI job, per-OS yt-dlp asset.
 - Identifier (v0.37): `identify/landmark.rs` + `lmkstore.rs` + `indexer.rs` + `indexrun.rs` learn VLC playlist and Downloaded songs (landmark hashes in `%APPDATA%\lemma\landmarks`), match a 15 s loopback clip from any point; fallback AcoustID, then optional Gemini guess (`gemini.rs`, own key `geminiKey`, shown as AI guess).
 - Refactor (v0.36): `platform/` (facade + `win/` gsmtc, wasapi, win32, volume + `other/demo.rs`) holds all OS code; `shell/log.rs` is the only log writer (`Log` enum, UTC time stamps, rolls to `.log.1`).

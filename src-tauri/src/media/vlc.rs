@@ -247,6 +247,7 @@ impl Vlc {
             can_shuffle: true,
             can_repeat: true,
             volume: st.volume,
+            rate: st.rate,
             up_next: Vec::new(),
             others: Vec::new(),
             key: "VLC#0".into(),
@@ -262,6 +263,10 @@ impl Vlc {
             Cmd::Seek(ms) => format!("/requests/status.json?command=seek&val={}", ms / 1000),
             Cmd::Shuffle => "/requests/status.json?command=pl_random".to_string(),
             Cmd::Stop => "/requests/status.json?command=pl_stop".to_string(),
+            Cmd::Speed(rate) => format!(
+                "/requests/status.json?command=rate&val={}",
+                rate.clamp(0.25, 4.0)
+            ),
             Cmd::Volume(steps) => volume_path(steps),
             Cmd::SetVolume(raw) => format!(
                 "/requests/status.json?command=volume&val={}",
@@ -464,6 +469,8 @@ struct Status {
     shuffle: bool,
     repeat: Repeat,
     volume: u8,
+    /// Playback speed (`rate`), 1.0 normal.
+    rate: f32,
 }
 
 fn parse_status(v: &Value) -> Option<Status> {
@@ -500,6 +507,11 @@ fn parse_status(v: &Value) -> Option<Status> {
         shuffle: flag("random"),
         repeat: Repeat::from_flags(flag("loop"), flag("repeat")),
         volume: volume_percent(v.get("volume").and_then(Value::as_f64).unwrap_or(256.0)),
+        rate: v
+            .get("rate")
+            .and_then(Value::as_f64)
+            .filter(|r| *r > 0.0)
+            .unwrap_or(1.0) as f32,
     })
 }
 
@@ -509,6 +521,11 @@ struct Response {
     status: u16,
     content_type: String,
     body: Vec<u8>,
+}
+
+/// Send one VLC web-interface request (`/requests/status.json?command=...`); true when VLC took it.
+pub fn command(cfg: &Config, path: &str) -> bool {
+    http_get(cfg, path).is_some_and(|r| r.status == 200)
 }
 
 fn http_get(cfg: &Config, path: &str) -> Option<Response> {
@@ -1018,5 +1035,32 @@ mod tests {
         assert!(save_connection_at(&path, 8080, &"x".repeat(201)).is_err());
         let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(v["vlcPort"], 9090, "a rejected save changes nothing");
+    }
+
+    #[test]
+    fn the_speed_is_read_and_set() {
+        let st = |rate: &str| {
+            let v: Value = serde_json::from_str(&format!(r#"{{"state":"playing","rate":{rate}}}"#)).unwrap();
+            parse_status(&v).unwrap().rate
+        };
+        assert_eq!(st("1.5"), 1.5);
+        assert_eq!(st("0"), 1.0, "a zero rate is no rate");
+        let none: Value = serde_json::from_str(r#"{"state":"playing"}"#).unwrap();
+        assert_eq!(parse_status(&none).unwrap().rate, 1.0);
+
+        let (port, log) = serve("pw", false);
+        let mut vlc = Vlc::new(cfg(port, "pw"));
+        vlc.apply(Cmd::Speed(1.25));
+        vlc.apply(Cmd::Speed(0.75));
+        vlc.apply(Cmd::Speed(1.0));
+        let lines = log.lock().unwrap().clone();
+        assert_eq!(
+            lines,
+            [
+                "GET /requests/status.json?command=rate&val=1.25 HTTP/1.1",
+                "GET /requests/status.json?command=rate&val=0.75 HTTP/1.1",
+                "GET /requests/status.json?command=rate&val=1 HTTP/1.1",
+            ]
+        );
     }
 }

@@ -7,6 +7,9 @@ pub mod batch;
 pub mod batchrun;
 pub mod fixcmd;
 pub mod librarycmd;
+pub mod offsetrun;
+pub mod offsets;
+pub mod playlist;
 pub mod picks;
 pub mod schedule;
 

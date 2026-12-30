@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { call, inTauri, on } from "../lib/bridge";
+import { rateOf } from "../lib/rate";
 import type { LyricLine, Lyrics, MediaState } from "../lib/types";
 
 // Made-up lines so the UI can be designed in a plain browser (`npm run dev`).
@@ -76,7 +77,7 @@ export function useLyricIndex(
     }
     let timer: number | undefined;
     const tick = () => {
-      const elapsed = state.playing ? performance.now() - receivedAt : 0;
+      const elapsed = state.playing ? (performance.now() - receivedAt) * rateOf(state) : 0;
       const pos = state.positionMs + elapsed - offsetMs;
       const i = indexAt(lyrics.lines, pos);
       setTick({ lyrics, idx: i });
@@ -87,7 +88,7 @@ export function useLyricIndex(
     };
     tick();
     return () => window.clearTimeout(timer);
-  }, [lyrics, state.playing, state.positionMs, receivedAt, offsetMs]);
+  }, [lyrics, state.playing, state.positionMs, state.rate, receivedAt, offsetMs]);
 
   return lyrics && tick.lyrics === lyrics && tick.idx < lyrics.lines.length ? tick.idx : -1;
 }
