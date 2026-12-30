@@ -23,6 +23,8 @@ export interface MediaState {
   volume: number;
   /** Playback speed, 1 = normal. */
   rate: number;
+  /** Does the player take a speed change from outside (VLC yes, browsers no)? */
+  canRate: boolean;
   /** VLC only: names of the next few playlist tracks. */
   upNext: string[];
   /** Other players that are playing too: each gets a small island. */
@@ -128,6 +130,7 @@ export const EMPTY_STATE: MediaState = {
   repeat: "off",
   volume: 0,
   rate: 1,
+  canRate: false,
   upNext: [],
   others: [],
   key: "",

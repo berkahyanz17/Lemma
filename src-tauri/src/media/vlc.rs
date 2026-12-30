@@ -248,6 +248,7 @@ impl Vlc {
             can_repeat: true,
             volume: st.volume,
             rate: st.rate,
+            can_rate: true,
             up_next: Vec::new(),
             others: Vec::new(),
             key: "VLC#0".into(),

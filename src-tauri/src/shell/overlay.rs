@@ -564,11 +564,32 @@ fn playlist_from_folder(app: &AppHandle) {
 pub fn tools_run(app: AppHandle, id: String) {
     match id.as_str() {
         "name-file" => crate::fingerprint::fingerprintrun::name_current(&app),
-        "speed" => {
+        "speed-up" | "speed-down" => {
+            let up = id == "speed-up";
             let media = app.state::<crate::media::MediaHandle>();
-            let next = crate::media::model::next_speed(media.rate());
+            let (rate, can, name) = media.speed_info();
+            let player = crate::media::model::player_name(&name);
+            if !can {
+                // Browsers (YouTube...) and most apps don't take a speed change from outside.
+                flash_for(&app, "Speed can't be changed", &format!("{player} doesn't allow it"), Some(2500));
+                return;
+            }
+            let next = if up {
+                crate::media::model::next_speed(rate)
+            } else {
+                crate::media::model::prev_speed(rate)
+            };
             media.send(crate::media::model::Cmd::Speed(next));
-            flash_for(&app, "Speed", &format!("{next}x"), Some(1200));
+            // Say what really happened: look again once the player has had time to answer.
+            let _ = std::thread::Builder::new().name("speed-check".into()).spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(900));
+                let (now, _, _) = app.state::<crate::media::MediaHandle>().speed_info();
+                if (now - next).abs() < 0.01 {
+                    flash_for(&app, "Speed", &format!("{next}x"), Some(1200));
+                } else {
+                    flash_for(&app, "Speed unchanged", &format!("{player} ignored it"), Some(2500));
+                }
+            });
         }
         "playlist" => {
             let _ = std::thread::Builder::new()

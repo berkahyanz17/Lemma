@@ -1,12 +1,14 @@
-# Lemma: current state (v0.44)
+# Lemma: current state (v0.45)
 
 Windows "dynamic island" media overlay. Tauri 2 (Rust + WebView2), React 19 + TypeScript + Vite + Motion.
 Repo: github.com/berkahyanz17/Lemma. CI publishes a release on every push to `main` (version = `VERSION` + run number).
 
 ## What it does
 
-- Update 44: animated background (video/gif/picture) with opacity, shadow, blur, fit, set from a gear in the full-screen lyrics.
+- Update 45: separate Slower and Faster speed buttons (badge with the current speed); past 2x or below 0.5x they return to 1x (`next_speed`/`prev_speed`, `tools_run("speed-up"|"speed-down")`).
+- Update 44: animated background (video/gif/picture) with opacity, shadow, blur, fit, set from a gear in the full-screen lyrics. Needs the Tauri `protocol-asset` feature (owner's OK on a possible `http-range` crate pending).
 - Update 43: playback speed button (VLC, MPRIS, Windows sessions) with lyric clocks scaled by it; "Playlist from folder" adds a folder's songs to VLC.
+- Update 43 fix: Speed button reports honestly when the player (Chrome, Spotify) can't change speed.
 - Update 42: Tools island has Fetch lyrics / Fetch cover toggles and a cover-look button (`coverMode`: original, flower, none).
 - Update 41: full-screen plain lyrics auto-scroll; full screen without lyrics is one centred stack; Tools lyric row no longer overflows.
 - Update 40: lyric timing (earlier/later) is saved per song in `offsets.json` and restored when the song changes.
@@ -41,10 +43,10 @@ Repo: github.com/berkahyanz17/Lemma. CI publishes a release on every push to `ma
 22 stricter lyrics/cover matching + "Fix this song" + tags in saved m4a.
 
 ## Verified here (Linux sandbox)
-Frontend builds (`npm run build`), 185 Rust logic tests pass in a scratch crate, rustfmt syntax check, browser screenshots, Node tests for colour and scroll maths.
+Frontend builds (`npm run build`), 288 Rust logic tests pass in a scratch crate (under `dbus-run-session`), rustfmt syntax check, browser screenshots with a fake Tauri bridge, Node tests for colour and scroll maths.
 
 ## Not verified (needs your Windows build)
-Everything Windows/Tauri-only: creating the full-screen window and its monitor placement, Esc focus, tray rows,
+Everything Windows/Tauri-only (and the Tauri side of Linux: the sandbox has no webkit2gtk, so the Tauri crate does not compile here on Linux either; also `IsPlaybackRateEnabled`, the asset protocol of Update 44, the `.deb` CI job): creating the full-screen window and its monitor placement, Esc focus, tray rows,
 hotkey registration (`=` and `-` on your layout), volume hotkeys, island notice, installer/updater, real covers and lyrics,
 the Fix this song form with the real LRCLIB and the tray row, and tagging a real yt-dlp m4a (tested on synthetic MP4 files only).
 If a build fails, paste the compiler output.
@@ -53,4 +55,4 @@ If a build fails, paste the compiler output.
 Plan first, build after "GO"/"yo"; two features per update; one full zip each; never commit or push for you; `CLAUDE.md` in the repo holds the details.
 
 ## Next
-Updates 23 to 25 are planned (see `CLAUDE.md` Queued and `plans/UPDATES-22-25.md`), waiting for `GO`.
+Update 46 identifier duplicate fix, 47 `.rpm` + Arch `PKGBUILD`, 48 KDE support, then native Wayland and 1.0 (details in `CLAUDE.md` Queued). Each waits for `GO`. Open question: OK for the `http-range` crate behind Tauri's `protocol-asset` (Update 44).

@@ -149,6 +149,7 @@ pub fn state_from(raw: &Raw, app: &str, key: &str) -> MediaState {
         can_shuffle: raw.shuffle.is_some() && raw.can_control,
         can_repeat: raw.loop_status.is_some() && raw.can_control,
         rate: raw.rate.filter(|r| *r > 0.0).unwrap_or(1.0) as f32,
+        can_rate: raw.rate.is_some() && raw.can_control,
         ..Default::default()
     }
 }
@@ -601,5 +602,7 @@ mod tests {
         let none = raw_from(&props("x", "Playing"));
         assert_eq!(none.rate, None);
         assert_eq!(state_from(&none, "mpv", "mpv#0").rate, 1.0);
+        assert!(state_from(&raw, "mpv", "mpv#0").can_rate == raw.can_control);
+        assert!(!state_from(&none, "mpv", "mpv#0").can_rate, "no Rate property, no speed control");
     }
 }

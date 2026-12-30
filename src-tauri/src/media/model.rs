@@ -164,6 +164,8 @@ pub struct MediaState {
     pub volume: u8,
     /// Playback speed (1.0 = normal). 0 or missing means 1.0; the UI scales the position clock by it.
     pub rate: f32,
+    /// Does this player take a speed change from outside? (VLC yes; browsers and most apps no.)
+    pub can_rate: bool,
     /// VLC only: display names of the next few playlist tracks ("Up next"), empty when unknown.
     pub up_next: Vec<String>,
     /// Other players that are playing too (other Windows sessions, VLC while another one is on show).
@@ -212,6 +214,7 @@ impl MediaState {
             can_repeat,
             volume,
             rate,
+            can_rate,
             up_next,
             others,
             key,
@@ -226,6 +229,7 @@ impl MediaState {
             && *can_repeat == other.can_repeat
             && *volume == other.volume
             && *rate == other.rate
+            && *can_rate == other.can_rate
             && *up_next == other.up_next
             && *others == other.others
             && *key == other.key
@@ -240,17 +244,43 @@ impl MediaState {
     }
 }
 
+/// A short player name for messages: "Chrome.5WE5HL6CLOBE" -> "Chrome", "Spotify.exe" -> "Spotify".
+pub fn player_name(app: &str) -> String {
+    let tail = app.rsplit('!').next().unwrap_or(app);
+    let name: String = tail
+        .split(['.', '_'])
+        .find(|p| !p.is_empty())
+        .unwrap_or("")
+        .to_string();
+    if name.is_empty() {
+        "This player".to_string()
+    } else {
+        name
+    }
+}
+
 /// The speeds the Tools button steps through.
 pub const SPEEDS: [f32; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 
-/// The next speed up from `current`, wrapping from the fastest back to the slowest.
+/// The next speed up from `current`; past the fastest it goes back to normal (1x).
 pub fn next_speed(current: f32) -> f32 {
     let now = if current > 0.0 { current } else { 1.0 };
     SPEEDS
         .iter()
         .copied()
         .find(|s| *s > now + 0.01)
-        .unwrap_or(SPEEDS[0])
+        .unwrap_or(1.0)
+}
+
+/// The next speed down from `current`; below the slowest it goes back to normal (1x).
+pub fn prev_speed(current: f32) -> f32 {
+    let now = if current > 0.0 { current } else { 1.0 };
+    SPEEDS
+        .iter()
+        .copied()
+        .rev()
+        .find(|s| *s < now - 0.01)
+        .unwrap_or(1.0)
 }
 
 /// Playback commands sent from the UI to the media thread.
@@ -543,8 +573,30 @@ mod tests {
         assert_eq!(next_speed(0.5), 0.75);
         assert_eq!(next_speed(1.2), 1.25);
         assert_eq!(next_speed(1.2499), 1.5, "close enough to 1.25 counts as 1.25");
-        assert_eq!(next_speed(2.0), 0.5);
-        assert_eq!(next_speed(3.0), 0.5);
+        assert_eq!(next_speed(2.0), 1.0, "past the fastest goes back to normal");
+        assert_eq!(next_speed(3.0), 1.0);
         assert_eq!(next_speed(1.1), 1.25);
+    }
+
+    #[test]
+    fn the_slower_button_steps_down_and_wraps() {
+        assert_eq!(prev_speed(1.0), 0.75);
+        assert_eq!(prev_speed(0.0), 0.75);
+        assert_eq!(prev_speed(2.0), 1.5);
+        assert_eq!(prev_speed(1.25), 1.0);
+        assert_eq!(prev_speed(1.2499), 1.0, "close enough to 1.25 counts as 1.25");
+        assert_eq!(prev_speed(0.75), 0.5);
+        assert_eq!(prev_speed(0.5), 1.0, "below the slowest goes back to normal");
+        assert_eq!(prev_speed(0.3), 1.0);
+        assert_eq!(prev_speed(1.1), 1.0);
+    }
+
+    #[test]
+    fn player_names_are_short_for_messages() {
+        assert_eq!(player_name("Chrome.5WE5HL6CLOBETOPE53DF5KG3V4"), "Chrome");
+        assert_eq!(player_name("Spotify.exe"), "Spotify");
+        assert_eq!(player_name("VLC"), "VLC");
+        assert_eq!(player_name("Microsoft.Media!App"), "App");
+        assert_eq!(player_name(""), "This player");
     }
 }

@@ -264,6 +264,7 @@ impl Reader {
             can_shuffle: modes.can_shuffle,
             can_repeat: modes.can_repeat,
             rate: modes.rate,
+            can_rate: modes.can_rate,
             ..Default::default()
         };
         state.others = self.others(&rest, &state);
@@ -286,6 +287,8 @@ struct Modes {
     repeat: Repeat,
     /// Playback speed the session reports (1.0 when it doesn't say).
     rate: f32,
+    /// Does the session accept a speed change (`IsPlaybackRateEnabled`)? Chrome and Edge say no.
+    can_rate: bool,
 }
 
 fn modes(session: &Session) -> Modes {
@@ -294,6 +297,10 @@ fn modes(session: &Session) -> Modes {
     };
     let controls = info.Controls().ok();
     Modes {
+        can_rate: controls
+            .as_ref()
+            .and_then(|c| c.IsPlaybackRateEnabled().ok())
+            .unwrap_or(false),
         can_shuffle: controls
             .as_ref()
             .and_then(|c| c.IsShuffleEnabled().ok())

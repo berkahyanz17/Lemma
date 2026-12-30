@@ -17,6 +17,8 @@ interface Tool {
   run: () => void;
   on?: boolean;
   toggle?: boolean;
+  /** Small text under the icon (the current speed). */
+  badge?: string;
 }
 
 const svg = (d: ReactNode) => (
@@ -41,7 +43,8 @@ const ICON = {
   lyrics: svg(<path d="M5 6h14M5 11h9M5 16h12M5 21h6" />),
   cover: svg(<path d="M5 5h14v14H5zM5 15l4-4 4 4 2-2 4 4M15.5 9.5h.01" />),
   look: svg(<path d="M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM12 3c1.6 0 2.5 1.5 2.5 3.5S13.6 9.5 12 9.5 9.5 8.5 9.5 6.5 10.4 3 12 3zM12 21c-1.6 0-2.5-1.5-2.5-3.5s.9-3 2.5-3 2.5 1 2.5 3-.9 3.5-2.5 3.5zM3 12c0-1.6 1.5-2.5 3.5-2.5s3 .9 3 2.5-1 2.5-3 2.5S3 13.6 3 12zM21 12c0 1.6-1.5 2.5-3.5 2.5s-3-.9-3-2.5 1-2.5 3-2.5S21 10.4 21 12z" />),
-  speed: svg(<path d="M4 17a8 8 0 1 1 16 0M12 17l4-5M7 17h.01M17 17h.01M12 9h.01" />),
+  speedDown: svg(<path d="M4 18a8 8 0 1 1 16 0M12 18l4-5M7 18h.01M17 18h.01M16 4h5" />),
+  speedUp: svg(<path d="M4 18a8 8 0 1 1 16 0M12 18l4-5M7 18h.01M17 18h.01M16 4h5M18.5 1.5v5" />),
   playlist: svg(<path d="M4 6h12M4 11h12M4 16h7M16 14v6M13 17h6" />),
   update: svg(<path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 16V8M8.5 11.5 12 8l3.5 3.5" />),
 };
@@ -56,6 +59,7 @@ export interface ToolsInfo {
   coverMode: CoverMode;
   /** Playback speed of the song on show (1 = normal). */
   rate: number;
+  canRate: boolean;
   /** The lyric line that is on now (null = no timed lyrics for this song) and the timing offset. */
   lyricLine: string | null;
   offsetMs: number;
@@ -99,7 +103,12 @@ export function ToolsPanel({ state, info }: { state: IdentifyState; info: ToolsI
     { id: "cm", label: `Cover: ${coverLook[info.coverMode]}`, desc: "Tap to switch: own cover, flower, none", icon: ICON.look, run: set("coverMode", "next"), on: info.coverMode !== "original", toggle: true },
   ];
   const speedText = `${Number(info.rate.toFixed(2))}x`;
-  fetchers.push({ id: "sp", label: `Speed: ${speedText}`, desc: "Tap to change: 0.5x up to 2x", icon: ICON.speed, run: tool("speed"), on: Math.abs(info.rate - 1) > 0.01, toggle: true });
+  const speedOn = info.canRate && Math.abs(info.rate - 1) > 0.01;
+  const speedDesc = (what: string) => (info.canRate ? `${what}: 0.5x to 2x, then back to 1x` : "This player doesn't allow speed changes");
+  fetchers.push(
+    { id: "sd", label: `Slower: ${speedText}`, desc: speedDesc("Tap to slow down"), badge: speedText, icon: ICON.speedDown, run: tool("speed-down"), on: speedOn, toggle: true },
+    { id: "su", label: `Faster: ${speedText}`, desc: speedDesc("Tap to speed up"), badge: speedText, icon: ICON.speedUp, run: tool("speed-up"), on: speedOn, toggle: true },
+  );
   if (info.vlc) {
     fetchers.push({ id: "pl", label: "Playlist from folder", desc: "Add a folder's songs to VLC", icon: ICON.playlist, run: tool("playlist") });
   }
@@ -139,6 +148,7 @@ export function ToolsPanel({ state, info }: { state: IdentifyState; info: ToolsI
       onClick={t.run}
     >
       {t.icon}
+      {t.badge && <span className="tool-badge">{t.badge}</span>}
     </button>
   );
   const shown = info.volumeHint !== null ? { tip: `VLC volume ${info.volumeHint}%`, desc: "" } : caption.tip ? caption : { tip: "Tools", desc: "" };

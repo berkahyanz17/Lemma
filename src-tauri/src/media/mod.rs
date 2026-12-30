@@ -52,6 +52,14 @@ impl MediaHandle {
             .unwrap_or(1.0)
     }
 
+    /// The speed, whether the player takes a speed change, and its name (for the island's message).
+    pub fn speed_info(&self) -> (f32, bool, String) {
+        self.state
+            .lock()
+            .map(|s| (if s.rate > 0.0 { s.rate } else { 1.0 }, s.can_rate, s.app.clone()))
+            .unwrap_or((1.0, false, String::new()))
+    }
+
     /// Is something playing right now?
     pub fn playing(&self) -> bool {
         self.state

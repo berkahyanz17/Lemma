@@ -249,6 +249,15 @@ src-tauri/src/           one folder per feature; a folder's mod.rs is its main f
   update/                updater.rs (GitHub Releases check, version compare, installer download; has tests), updaterun.rs (schedule + tray item)
 ```
 
+Added since this tree was drawn (Updates 22 to 45):
+
+- `src/components/`: `Lemma.tsx` (state machine), `Expanded.tsx`, `Layer.tsx`, `islands/` (`MainIsland`, `OtherIsland`, `IdentifyIsland`, `LookIsland`, `look.ts`), `ToolsPanel.tsx` (Tools island), `FullLyrics.tsx`, `FullBackground.tsx` + `BackgroundSetup.tsx` (Update 44), `GameHost.tsx`, `IdentifySetup.tsx`, `FixSong.tsx`, `parts.tsx`.
+- `src/lib/`: `mode.ts`, `arrange.ts`, `fullscroll.ts`, `flower.ts`, `rate.ts` (playback speed helper), `web.ts`, `games/`; `src/hooks/`: `useArt`, `useArrangement`, `useIdentify`, `useSleep`, `useHotkeys`, `useVolumeUi`, `useFlash`, `useHover`, `useSetupPanel`.
+- `src-tauri/src/platform/linux/`: `mpris.rs` (zbus), `audio.rs` (`parec`), `sys.rs` (`pactl`), `autostart.rs`, `gnome.rs` (hotkeys as GNOME custom shortcuts).
+- `src-tauri/src/background/`: `mod.rs` (pure: fit, kind, clamps), `bgrun.rs` (commands `bg_pick`/`bg_clear`/`bg_set`, asset scope).
+- `src-tauri/src/library/`: also `offsets.rs` + `offsetrun.rs` (lyric timing per song), `playlist.rs` (VLC playlist from a folder).
+- `src-tauri/src/identify/`: `landmark.rs`, `lmkstore.rs`, `indexer.rs`, `gemini.rs`, `pace.rs`, `wav.rs`, `identifyrun.rs`, `indexrun.rs`. `fingerprint/`: `decode.rs`, `acoustid.rs`, `names.rs`, `fingerprintrun.rs`. `sleep/`: `plan.rs`, `sleeprun.rs`, `volume.rs`. `shell/hit.rs`.
+
 ## How it fits together
 
 - `media/mod.rs` polls the media session every 400 ms on its own thread and emits `media://state` only
@@ -488,6 +497,10 @@ same browser are told apart.
   until you pick the other; the order Windows lists sessions in decides which tab is "#0" and "#1".
 - Switching takes about half a second (the lyrics and cover are looked up again).
 
+## Playback speed (Updates 43 and 45)
+
+The Tools island has two buttons, **Slower (-)** and **Faster (+)**, each showing the current speed under its icon. Steps: 0.5x, 0.75x, 1x, 1.25x, 1.5x, 2x. Past 2x (Faster) or below 0.5x (Slower) the speed goes back to 1x. Lyrics and clocks follow the speed. Works in VLC and in Windows/MPRIS players that accept a rate. Browsers (Chrome, YouTube) and Spotify don't take a speed over the media session: the buttons say "Speed can't be changed", and after each press Lemma checks that the speed really changed ("Speed unchanged" if the player ignored it). A browser extension would be needed for those; not built.
+
 ## Tools island (Update 32)
 
 The Identify island is now the **Tools island**. Beside the main island it is a small "Tools" button (the Identify button is on it, tap = listen once, hold = auto); click the rest of it to bring the full island to the centre. Rows of icon buttons, and a line at the bottom that names the button under the cursor and its hotkey: **Identify**, Fix this song, Name this file from its sound (VLC only), Retry lyrics and cover, Save this song now, Save songs automatically (lit when on); earlier, later, reset timing (with the current lyric line and offset shown between them); volume down/up (all players); VLC setup (VLC only); sleep timer; Check for updates (the result shows on the island). Each button has a two-line caption: name plus hotkey, and what it does. Stop (VLC only) has a hotkey (Ctrl+Alt+X) and a tray row (Control > Stop), no island button.
@@ -550,8 +563,17 @@ Notes:
 - **Update 41 (done): full-screen plain lyrics follow the song, and a centred full screen when there are no lyrics.**
 - **Update 42 (done): Fetch lyrics and Fetch cover buttons on the Tools island, and a cover choice (the song's own, always a flower, or none; `"coverMode"` in `config.json`).**
 - **Update 43 (done): playback speed (Tools button, 0.5x to 2x, lyrics follow it) and a VLC playlist maker (Tools button, adds a folder's songs to VLC).**
+  - Fix: browsers (Chrome/YouTube) and Spotify don't accept a speed over the media session; the Speed button now says "Speed can't be changed" there and checks that the speed really changed.
 - **Update 44 (done): animated background for the full-screen lyrics** (video, gif or picture from your own files; gear button in the full-screen window).
-- Later: native Wayland, then 1.0.
+- **Update 45 (done): Slower and Faster buttons in the Tools island (0.5x to 2x, then back to normal speed).**
+
+**Queue (each needs the owner's go):**
+
+- **Update 46:** identifier duplicate fix. The same song is sometimes stored twice in `landmarks` (different path spelling, one copy without an artist), so the best match and the runner-up tie and the 1.5x rule rejects it. Plan: ignore duplicate sounds at match time, keep the entry with an artist, and make learning check every path spelling (`/`, `\`, case) before it indexes.
+- **Update 47:** Linux packaging: `.rpm` from CI (Fedora), an Arch `PKGBUILD`, and one install line per distro family in this README.
+- **Update 48:** KDE Plasma support (hotkeys, window placement, tray).
+- Then: native Wayland (layer-shell on KDE/Sway/Hyprland, XWayland fallback on GNOME), then 1.0.
+- Open: the Update 44 background needs the Tauri `protocol-asset` feature, which probably pulls the small `http-range` crate; waiting for the owner's OK (otherwise the feature is reworked or dropped).
 
 ## Linux (Update 38)
 
