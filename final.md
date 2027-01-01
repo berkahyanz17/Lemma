@@ -1,4 +1,4 @@
-# Lemma: current state (v0.49)
+# Lemma: current state (v0.50)
 
 Windows "dynamic island" media overlay. Tauri 2 (Rust + WebView2), React 19 + TypeScript + Vite + Motion.
 Repo: github.com/berkahyanz17/Lemma. CI publishes a release on every push to `main` (version = `VERSION` + run number).
@@ -46,7 +46,7 @@ Repo: github.com/berkahyanz17/Lemma. CI publishes a release on every push to `ma
 22 stricter lyrics/cover matching + "Fix this song" + tags in saved m4a.
 
 ## Verified here (Linux sandbox)
-Frontend builds (`npm run build`), 297 Rust logic tests pass in a scratch crate (under `dbus-run-session`), rustfmt syntax check, browser screenshots with a fake Tauri bridge, Node tests for colour and scroll maths.
+Frontend builds (`npm run build`), 298 Rust logic tests pass in a scratch crate (under `dbus-run-session`), rustfmt syntax check, browser screenshots with a fake Tauri bridge, Node tests for colour and scroll maths.
 
 ## Not verified (needs your Windows build)
 Everything Windows-only, and behaviour on a real Linux desktop (the Linux app does compile and package in the sandbox since Update 47); also `IsPlaybackRateEnabled`, the asset protocol of Update 44, the `.deb` CI job): creating the full-screen window and its monitor placement, Esc focus, tray rows,

@@ -38,6 +38,17 @@ pub fn run() {
     {
         std::env::set_var("GDK_BACKEND", "x11");
     }
+    // WebKitGTK's DMA-BUF renderer crashes on some GPUs under GNOME (seen in a VMware guest:
+    // the island stayed invisible). Set the variable yourself (e.g. to 0) to override.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none()
+        && platform::linux::layer::is_gnome_wayland(
+            &std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
+            std::env::var_os("WAYLAND_DISPLAY").is_some(),
+        )
+    {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
     // A second copy would draw a second island on top of the first.
     let Some(_instance_lock) = shell::startup::single_instance() else {
         return;

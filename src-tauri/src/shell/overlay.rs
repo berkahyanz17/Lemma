@@ -83,7 +83,10 @@ pub fn set_focusable(window: WebviewWindow, state: State<'_, OverlayState>, on: 
     }
     #[cfg(target_os = "linux")]
     on_layer(window.app_handle(), move |w| {
-        crate::platform::linux::layer::set_keyboard(w, on)
+        // Only a layer surface has a keyboard mode.
+        if crate::platform::linux::layer::active() {
+            crate::platform::linux::layer::set_keyboard(w, on)
+        }
     });
     if on {
         let _ = window.set_focus();
@@ -93,7 +96,7 @@ pub fn set_focusable(window: WebviewWindow, state: State<'_, OverlayState>, on: 
 /// Run GTK work on the island's window, on the main thread, when it is a layer-shell surface.
 #[cfg(target_os = "linux")]
 fn on_layer(app: &AppHandle, work: impl FnOnce(&gtk::ApplicationWindow) + Send + 'static) {
-    if !crate::platform::linux::layer::active() {
+    if !crate::platform::linux::layer::follows_pointer() {
         return;
     }
     let Some(window) = app.get_webview_window("main") else {
@@ -163,6 +166,16 @@ pub fn setup(app: &tauri::App) -> tauri::Result<()> {
     let _ = window.show();
     // On Linux only after `show`: before it there is no GTK window yet and tao panics.
     // A layer surface gets its input area from the watcher instead.
+    // GNOME: XWayland can't poll the pointer, so use the input area as a layer surface does.
+    #[cfg(target_os = "linux")]
+    let layered = layered
+        || (crate::platform::linux::layer::is_gnome_wayland(
+            &std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
+            std::env::var_os("WAYLAND_DISPLAY").is_some(),
+        ) && window.gtk_window().is_ok_and(|w| {
+            crate::platform::linux::layer::use_input_region(&w);
+            true
+        }));
     #[cfg(not(windows))]
     if !layered {
         let _ = window.set_ignore_cursor_events(true);
@@ -330,7 +343,7 @@ fn spawn_watcher(app: AppHandle, window: WebviewWindow) {
                 }
 
                 #[cfg(target_os = "linux")]
-                if visible && crate::platform::linux::layer::active() {
+                if visible && crate::platform::linux::layer::follows_pointer() {
                     use crate::platform::linux::layer;
                     let hit = state.hit.lock().map(|r| r.clone()).unwrap_or_default();
                     let area = layer::input_area(

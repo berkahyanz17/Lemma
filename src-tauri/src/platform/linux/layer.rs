@@ -1,9 +1,10 @@
 //! Native Wayland on compositors with layer-shell (Update 49: KDE Plasma, Sway, Hyprland).
-//! GNOME has no layer-shell and stays on XWayland.
+//! GNOME has no layer-shell and stays on XWayland (Update 50: same pointer handling, no layer).
 //!
 //! Wayland does not tell an app where the pointer is, so the overlay cannot poll it as it does
-//! elsewhere. Instead the window's input area is set to the islands themselves: the pointer
-//! entering the window means it is over an island, and everywhere else clicks go to what is below.
+//! elsewhere; XWayland only knows while the pointer is over one of its own windows. Instead the
+//! window's input area is set to the islands themselves: the pointer entering the window means it
+//! is over an island, and everywhere else clicks go to what is below.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -14,6 +15,8 @@ use gtk_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use crate::shell::hit::Rect;
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// XWayland with the input area on the islands, without layer-shell.
+static REGION: AtomicBool = AtomicBool::new(false);
 static OVER: AtomicBool = AtomicBool::new(false);
 
 /// Should GTK be left on Wayland? Only on desktops whose compositor has layer-shell.
@@ -24,6 +27,11 @@ pub fn wants_native(desktop: &str, wayland: bool) -> bool {
                 .iter()
                 .any(|known| d.eq_ignore_ascii_case(known))
         })
+}
+
+/// GNOME on Wayland: Lemma runs through XWayland there, which cannot poll the pointer.
+pub fn is_gnome_wayland(desktop: &str, wayland: bool) -> bool {
+    wayland && desktop.split(':').any(|d| d.eq_ignore_ascii_case("gnome"))
 }
 
 /// The areas `(x, y, width, height)` that take the mouse, in window coordinates.
@@ -56,6 +64,11 @@ pub fn active() -> bool {
     ACTIVE.load(Ordering::Relaxed)
 }
 
+/// Is hover and click-through done through the window's input area?
+pub fn follows_pointer() -> bool {
+    active() || REGION.load(Ordering::Relaxed)
+}
+
 /// Is the pointer over an island?
 pub fn over() -> bool {
     OVER.load(Ordering::Relaxed)
@@ -76,6 +89,21 @@ pub fn init(window: &gtk::ApplicationWindow, width: i32, height: i32) -> bool {
     window.set_exclusive_zone(-1);
     window.set_keyboard_mode(KeyboardMode::None);
     window.set_size_request(width, height);
+    watch_pointer(window);
+    ACTIVE.store(true, Ordering::Relaxed);
+    true
+}
+
+/// For a plain (XWayland) window: hover and clicks through its input area. Main thread only.
+pub fn use_input_region(window: &gtk::ApplicationWindow) {
+    window.add_events(
+        gtk::gdk::EventMask::ENTER_NOTIFY_MASK | gtk::gdk::EventMask::LEAVE_NOTIFY_MASK,
+    );
+    watch_pointer(window);
+    REGION.store(true, Ordering::Relaxed);
+}
+
+fn watch_pointer(window: &gtk::ApplicationWindow) {
     window.connect_enter_notify_event(|_, _| {
         OVER.store(true, Ordering::Relaxed);
         gtk::glib::Propagation::Proceed
@@ -87,8 +115,6 @@ pub fn init(window: &gtk::ApplicationWindow, width: i32, height: i32) -> bool {
         }
         gtk::glib::Propagation::Proceed
     });
-    ACTIVE.store(true, Ordering::Relaxed);
-    true
 }
 
 /// `side`: -1 flush left, 0 centred, 1 flush right.
@@ -148,6 +174,15 @@ mod tests {
         assert!(!wants_native("ubuntu:GNOME", true), "no layer-shell");
         assert!(!wants_native("KDE", false), "an X11 session");
         assert!(!wants_native("", true));
+    }
+
+    #[test]
+    fn only_gnome_on_wayland_needs_the_input_area_under_xwayland() {
+        assert!(is_gnome_wayland("ubuntu:GNOME", true));
+        assert!(is_gnome_wayland("GNOME", true));
+        assert!(!is_gnome_wayland("ubuntu:GNOME", false), "an X11 session");
+        assert!(!is_gnome_wayland("KDE", true));
+        assert!(!is_gnome_wayland("", true));
     }
 
     #[test]

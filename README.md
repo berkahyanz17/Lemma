@@ -575,6 +575,7 @@ Notes:
 - **Update 47 (done): Linux packaging** (`.rpm` for Fedora, Arch `PKGBUILD`).
 - **Update 48 (done): KDE Plasma support**, and a fix for Lemma crashing at launch on Linux.
 - **Update 49 (done): native Wayland** on KDE Plasma, Sway and Hyprland.
+- **Update 50 (done): GNOME fixes**, the island shows up and takes clicks.
 
 **Queue (each needs the owner's go):**
 
@@ -585,7 +586,7 @@ Notes:
 
 Every release has a `.deb`, a `.rpm` and an Arch `PKGBUILD` next to the Windows installer (install lines at the top). Each pulls in WebKitGTK 4.1, the Ayatana AppIndicator library, gtk-layer-shell, `parec`/`pactl`, `zenity` and `xdg-utils`. The `PKGBUILD` installs the release's `.deb` and checks its checksum; old releases are deleted, so download a fresh `PKGBUILD` to upgrade. Its template is `packaging/arch/PKGBUILD`. Only the `.deb` route is meant to be tested first; Fedora and Arch have not been tried on a real system.
 
-- **Session:** on KDE Plasma, Sway and Hyprland under Wayland, Lemma runs natively (layer-shell). On GNOME and X11 it runs on X11/XWayland. If the native island misbehaves, start it with `GDK_BACKEND=x11 lemma`. Natively, any fullscreen window covers the island (the full-screen lyrics too), click-through mode does not fade on hover, and Sway and Hyprland have no hotkeys. Real desktops are not tested yet.
+- **Session:** on KDE Plasma, Sway and Hyprland under Wayland, Lemma runs natively (layer-shell). On GNOME and X11 it runs on X11/XWayland. If the native island misbehaves, start it with `GDK_BACKEND=x11 lemma`. Natively, any fullscreen window covers the island (the full-screen lyrics too), click-through mode does not fade on hover, and Sway and Hyprland have no hotkeys. On GNOME, click-through mode does not fade on hover either.
 - **Media:** every MPRIS player on the session bus (Spotify, Firefox, Chromium, Rhythmbox, mpv with mpris...) appears like a Windows session, with shuffle, repeat and seek. VLC is read through its HTTP interface as on Windows (MPRIS VLC is skipped).
 - **Equalizer and Identify:** `parec` on the default output's monitor. Volume keys and the wheel use `pactl`.
 - **Tray:** KDE Plasma shows it as is. GNOME has no tray by default: install the "AppIndicator and KStatusNotifierItem Support" extension.
