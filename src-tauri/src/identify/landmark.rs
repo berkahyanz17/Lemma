@@ -223,14 +223,33 @@ impl ClipIndex {
 
     /// The track with the most votes at one offset (neighbouring offsets count too), if it has
     /// enough and clearly beats every other track.
+    #[cfg(test)]
     pub fn best(&self) -> Option<Best> {
-        let (first, second) = self.top()?;
+        self.best_by(|_, _| false)
+    }
+
+    /// Like `best`, but tracks that `same(leader, other)` calls the same song (a second stored
+    /// copy) do not count as competitors.
+    pub fn best_by(&self, same: impl Fn(u32, u32) -> bool) -> Option<Best> {
+        let (first, second) = self.top_by(same)?;
         (first.votes >= MIN_VOTES && first.votes * 2 >= second * 3).then_some(first)
     }
 
     /// The leading track and the runner-up's votes, whatever they are (for the log when nothing
-    /// is accepted).
-    pub fn top(&self) -> Option<(Best, u32)> {
+    /// is accepted). The runner-up is taken from the tracks that are not the leader's song.
+    pub fn top_by(&self, same: impl Fn(u32, u32) -> bool) -> Option<(Best, u32)> {
+        let ranked = self.ranked();
+        let first = *ranked.first()?;
+        let second = ranked
+            .iter()
+            .skip(1)
+            .find(|r| !same(first.track, r.track))
+            .map_or(0, |r| r.votes);
+        Some((first, second))
+    }
+
+    /// Every track with at least one vote, most votes first (equal votes: lower track id first).
+    pub fn ranked(&self) -> Vec<Best> {
         let score = |track: u32, off: i64| -> u32 {
             (off - 1..=off + 1)
                 .map(|o| self.votes.get(&(track, o)).copied().unwrap_or(0))
@@ -244,19 +263,16 @@ impl ClipIndex {
                 *e = (s, off);
             }
         }
-        let mut ranked: Vec<(u32, u32, i64)> =
-            per_track.into_iter().map(|(t, (s, o))| (t, s, o)).collect();
-        ranked.sort_by(|a, b| b.1.cmp(&a.1));
-        let first = *ranked.first()?;
-        let second = ranked.get(1).map_or(0, |r| r.1);
-        Some((
-            Best {
-                track: first.0,
-                votes: first.1,
-                offset: first.2,
-            },
-            second,
-        ))
+        let mut ranked: Vec<Best> = per_track
+            .into_iter()
+            .map(|(track, (votes, offset))| Best {
+                track,
+                votes,
+                offset,
+            })
+            .collect();
+        ranked.sort_by(|a, b| b.votes.cmp(&a.votes).then(a.track.cmp(&b.track)));
+        ranked
     }
 }
 

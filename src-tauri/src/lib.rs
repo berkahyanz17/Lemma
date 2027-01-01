@@ -25,10 +25,17 @@ pub fn run() {
         shell::startup::forward_hotkey(id);
         return;
     }
-    // GNOME on Wayland has no always-on-top or free window placement for normal windows: run
-    // through XWayland, where the overlay behaves like on X11.
+    // Wayland gives normal windows no always-on-top or placement. KDE, Sway and Hyprland have
+    // layer-shell for that (`platform/linux/layer.rs`); elsewhere (GNOME) run through XWayland,
+    // where the overlay behaves like on X11. `GDK_BACKEND=x11` forces XWayland anywhere.
     #[cfg(target_os = "linux")]
-    if std::env::var_os("GDK_BACKEND").is_none() && std::env::var_os("DISPLAY").is_some() {
+    if std::env::var_os("GDK_BACKEND").is_none()
+        && std::env::var_os("DISPLAY").is_some()
+        && !platform::linux::layer::wants_native(
+            &std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
+            std::env::var_os("WAYLAND_DISPLAY").is_some(),
+        )
+    {
         std::env::set_var("GDK_BACKEND", "x11");
     }
     // A second copy would draw a second island on top of the first.

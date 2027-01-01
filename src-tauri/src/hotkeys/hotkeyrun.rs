@@ -1,4 +1,4 @@
-//! Global hotkeys (Windows): registers the combos from `hotkeys/mod.rs` and runs the matching action
+//! Global hotkeys (Windows and Linux): registers the combos from `hotkeys/mod.rs` and runs the matching action
 //! when one is pressed, whichever app has focus. Read once at start; change `config.json` and
 //! restart Lemma. Problems (a combo another app already owns, a typo) go to `hotkeys.log`.
 
@@ -28,7 +28,7 @@ pub fn start(app: &AppHandle) {
             let mut registered = Vec::new();
             for (i, (action, combo, text)) in binds.into_iter().enumerate() {
                 let id = i as i32 + 1;
-                match crate::platform::register_hotkey(id, combo.mods, combo.vk) {
+                match crate::platform::register_hotkey(id, action.key(), combo.mods, combo.vk) {
                     Ok(()) => {
                         by_id.insert(id, action);
                         registered.push((action, combo, text));
@@ -40,7 +40,7 @@ pub fn start(app: &AppHandle) {
                 }
             }
             note(format!("{} hotkeys active", by_id.len()));
-            // Only the keys Windows really gave us are shown in the tray and the button hints.
+            // Only the keys the system really gave us are shown in the tray and the button hints.
             let labels = hotkeys::labels(&registered);
             hotkeys::set_active(labels.clone());
             crate::shell::overlay::relabel(&app);

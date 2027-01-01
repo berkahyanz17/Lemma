@@ -9,6 +9,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
 use crate::identify::indexer::index_file;
+use crate::identify::lmkstore::Known;
 use crate::media::vlc::{Config as VlcConfig, Vlc};
 use crate::shell::log::{write, Log};
 use crate::shell::settings::Settings;
@@ -58,11 +59,12 @@ fn pass(app: &AppHandle, failed: &mut HashSet<PathBuf>) {
         return;
     };
     let mut learned = 0;
+    let mut known = Known::load(&store);
     for (file, name) in wanted(app) {
         if failed.contains(&file) {
             continue;
         }
-        match index_file(&store, &file, &name) {
+        match index_file(&store, &mut known, &file, &name) {
             Ok(true) => {
                 learned += 1;
                 std::thread::sleep(GAP);

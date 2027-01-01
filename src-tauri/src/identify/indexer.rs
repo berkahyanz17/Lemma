@@ -6,7 +6,7 @@ use std::path::Path;
 
 use crate::fingerprint::decode::decode;
 use crate::identify::landmark::{hashes, to_mono_8k};
-use crate::identify::lmkstore::{is_current, save, Song};
+use crate::identify::lmkstore::{save, Known, Song};
 
 /// Longest file read (seconds); longer ones are indexed up to here.
 const MAX_SECONDS: u32 = 900;
@@ -21,10 +21,16 @@ pub fn names_for(display: &str) -> (String, String) {
 }
 
 /// `Ok(true)` = learned now, `Ok(false)` = already stored for this file size.
-pub fn index_file(dir: &Path, file: &Path, display: &str) -> Result<bool, String> {
+/// `known` is what is stored already (`Known::load(dir)`); it is kept up to date.
+pub fn index_file(
+    dir: &Path,
+    known: &mut Known,
+    file: &Path,
+    display: &str,
+) -> Result<bool, String> {
     let size = fs::metadata(file).map_err(|e| e.to_string())?.len();
     let path = file.to_string_lossy().to_string();
-    if is_current(dir, &path, size) {
+    if known.is_current(&path, size) {
         return Ok(false);
     }
     let d = decode(file, MAX_SECONDS)?;
@@ -36,6 +42,7 @@ pub fn index_file(dir: &Path, file: &Path, display: &str) -> Result<bool, String
     let (title, artist) = names_for(display);
     save(
         dir,
+        known,
         &Song {
             path,
             size,
@@ -82,15 +89,18 @@ mod tests {
         let file = dir.join("Band - Tune.wav");
         fs::write(&file, mono_wav(&mono, rate)).unwrap();
         let store = dir.join("lmk");
-        assert_eq!(index_file(&store, &file, "Band - Tune.wav"), Ok(true));
-        assert_eq!(index_file(&store, &file, "Band - Tune.wav"), Ok(false));
+        let mut known = Known::load(&store);
+        assert_eq!(index_file(&store, &mut known, &file, "Band - Tune.wav"), Ok(true));
+        assert_eq!(index_file(&store, &mut known, &file, "Band - Tune.wav"), Ok(false));
+        let mut again = Known::load(&store);
+        assert_eq!(index_file(&store, &mut again, &file, "Band - Tune.wav"), Ok(false));
 
         let start = 12 * rate as usize * 2;
         let clip = &stereo[start..start + 10 * rate as usize * 2];
         let h = hashes(&to_mono_8k(clip, 2, rate));
         let (s, _) = find(&store, &h).expect("found");
         assert_eq!((s.title.as_str(), s.artist.as_str()), ("Tune", "Band"));
-        assert!(index_file(&store, &dir.join("missing.mp3"), "x").is_err());
+        assert!(index_file(&store, &mut known, &dir.join("missing.mp3"), "x").is_err());
     }
 
     /// Real mp3/m4a/flac/ogg made with ffmpeg: each can be learned (skipped without LEMMA_TEST_AUDIO).
@@ -101,7 +111,8 @@ mod tests {
         };
         let store = tmp("real");
         for name in ["t.mp3", "t.m4a", "t.flac", "t.ogg"] {
-            let r = index_file(&store, &Path::new(&audio).join(name), name);
+            let file = Path::new(&audio).join(name);
+            let r = index_file(&store, &mut Known::default(), &file, name);
             assert_eq!(r, Ok(true), "{name}");
         }
     }

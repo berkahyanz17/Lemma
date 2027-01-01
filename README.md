@@ -1,6 +1,6 @@
 # Lemma
 
-A dynamic-island style media overlay for Windows and Linux (Debian/Ubuntu). Tauri 2 (Rust) + React + TypeScript + Motion.
+A dynamic-island style media overlay for Windows and Linux (Debian/Ubuntu, Fedora, Arch). Tauri 2 (Rust) + React + TypeScript + Motion.
 
 [![Download Lemma for Windows](https://img.shields.io/badge/Download-Lemma%20for%20Windows-f5c518?style=for-the-badge&logo=windows&logoColor=black)](https://github.com/berkahyanz17/Lemma/releases/latest/download/Lemma-latest.exe)
 [![Download Lemma for Linux](https://img.shields.io/badge/Download-Lemma%20for%20Linux-f5c518?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/berkahyanz17/Lemma/releases/latest/download/Lemma-latest.deb)
@@ -9,7 +9,11 @@ A dynamic-island style media overlay for Windows and Linux (Debian/Ubuntu). Taur
 Each button downloads the newest build directly (no account needed).
 
 - **Windows:** run the installer. SmartScreen shows "unknown publisher" once because it isn't code-signed: More info > Run anyway.
-- **Linux (Debian/Ubuntu):** `sudo apt install ./Lemma-latest.deb`. GNOME also needs the AppIndicator extension for the tray icon; see "Linux" below.
+- **Debian / Ubuntu:** `sudo apt install ./Lemma-latest.deb`
+- **Fedora:** `sudo dnf install https://github.com/berkahyanz17/Lemma/releases/latest/download/Lemma-latest.rpm`
+- **Arch / CachyOS / EndeavourOS:** `curl -LO https://github.com/berkahyanz17/Lemma/releases/latest/download/PKGBUILD && makepkg -si` (in an empty folder)
+
+On GNOME the tray icon also needs the AppIndicator extension; see "Linux" below.
 
 > Lemma was called Island before. On first start it moves your old `%APPDATA%\island` folder (settings, VLC
 > password, lyrics and cover caches) to `%APPDATA%\lemma`, and an "Island" start-with-Windows entry is replaced by
@@ -524,6 +528,7 @@ stops after 20 tries. A match slides in with title and artist; the second line s
 
 - **Setup:** tray > Music library > **Identify setup...** has the two optional keys (`acoustidKey`, `geminiKey` in `config.json`, never shown in the UI or the repo; a single space removes one). With no keys Identify still works for learned songs; the island says "Set up Identify" only when nothing is learned yet and no key is saved.
 - Each try writes the player, position, which source answered and how many votes to `identify.log`.
+- A song stored twice (two path spellings, a second copy or a saved download) counts as one song, and the copy with an artist gives the name.
 - **Tray > Identify song** works while the island is hidden. The Identify island (`"identifyIsland"`) can be hidden from the Look island.
 - **Privacy:** library matching and AcoustID send nothing but a fingerprint (library: nothing at all). Gemini sends audio, only with your key present.
 - Code: `identify/landmark.rs` (resample, FFT, peaks, hashes, offset voting), `lmkstore.rs` (file format, find), `indexer.rs` (learn one file), `indexrun.rs` (background learner), `gemini.rs` (REST call), `identifyrun.rs` (the flow).
@@ -566,27 +571,31 @@ Notes:
   - Fix: browsers (Chrome/YouTube) and Spotify don't accept a speed over the media session; the Speed button now says "Speed can't be changed" there and checks that the speed really changed.
 - **Update 44 (done): animated background for the full-screen lyrics** (video, gif or picture from your own files; gear button in the full-screen window).
 - **Update 45 (done): Slower and Faster buttons in the Tools island (0.5x to 2x, then back to normal speed).**
+- **Update 46 (done): identifier duplicate fix** (a song stored twice no longer cancels its own match).
+- **Update 47 (done): Linux packaging** (`.rpm` for Fedora, Arch `PKGBUILD`).
+- **Update 48 (done): KDE Plasma support**, and a fix for Lemma crashing at launch on Linux.
+- **Update 49 (done): native Wayland** on KDE Plasma, Sway and Hyprland.
 
 **Queue (each needs the owner's go):**
 
-- **Update 46:** identifier duplicate fix. The same song is sometimes stored twice in `landmarks` (different path spelling, one copy without an artist), so the best match and the runner-up tie and the 1.5x rule rejects it. Plan: ignore duplicate sounds at match time, keep the entry with an artist, and make learning check every path spelling (`/`, `\`, case) before it indexes.
-- **Update 47:** Linux packaging: `.rpm` from CI (Fedora), an Arch `PKGBUILD`, and one install line per distro family in this README.
-- **Update 48:** KDE Plasma support (hotkeys, window placement, tray).
-- Then: native Wayland (layer-shell on KDE/Sway/Hyprland, XWayland fallback on GNOME), then 1.0.
+- Then: 1.0.
 - Open: the Update 44 background needs the Tauri `protocol-asset` feature, which probably pulls the small `http-range` crate; waiting for the owner's OK (otherwise the feature is reworked or dropped).
 
 ## Linux (Update 38)
 
-A `.deb` is built next to the Windows installer on every release (`Lemma-latest.deb`). Install with `sudo apt install ./Lemma-latest.deb`; it pulls `libayatana-appindicator3-1`, `pulseaudio-utils` (`parec`, `pactl`), `zenity` and `xdg-utils`.
+Every release has a `.deb`, a `.rpm` and an Arch `PKGBUILD` next to the Windows installer (install lines at the top). Each pulls in WebKitGTK 4.1, the Ayatana AppIndicator library, gtk-layer-shell, `parec`/`pactl`, `zenity` and `xdg-utils`. The `PKGBUILD` installs the release's `.deb` and checks its checksum; old releases are deleted, so download a fresh `PKGBUILD` to upgrade. Its template is `packaging/arch/PKGBUILD`. Only the `.deb` route is meant to be tested first; Fedora and Arch have not been tried on a real system.
 
-- **Session:** Lemma runs through XWayland (`GDK_BACKEND=x11` is set for you) so the always-on-top pill can be placed. Native Wayland is a later update.
+- **Session:** on KDE Plasma, Sway and Hyprland under Wayland, Lemma runs natively (layer-shell). On GNOME and X11 it runs on X11/XWayland. If the native island misbehaves, start it with `GDK_BACKEND=x11 lemma`. Natively, any fullscreen window covers the island (the full-screen lyrics too), click-through mode does not fade on hover, and Sway and Hyprland have no hotkeys. Real desktops are not tested yet.
 - **Media:** every MPRIS player on the session bus (Spotify, Firefox, Chromium, Rhythmbox, mpv with mpris...) appears like a Windows session, with shuffle, repeat and seek. VLC is read through its HTTP interface as on Windows (MPRIS VLC is skipped).
 - **Equalizer and Identify:** `parec` on the default output's monitor. Volume keys and the wheel use `pactl`.
-- **Tray:** needs an AppIndicator. GNOME has none by default: install the "AppIndicator and KStatusNotifierItem Support" extension.
-- **Hotkeys:** written as GNOME custom shortcuts named "Lemma hotkey N" (command `lemma --hotkey N`, forwarded to the running Lemma over the loopback port). They are rewritten at every start and show up in Settings > Keyboard > Custom shortcuts. Other desktops: no hotkeys yet.
+- **Tray:** KDE Plasma shows it as is. GNOME has no tray by default: install the "AppIndicator and KStatusNotifierItem Support" extension.
+- **Hotkeys:** written as GNOME custom shortcuts named "Lemma hotkey N" (command `lemma --hotkey N`, forwarded to the running Lemma over the loopback port). They are rewritten at every start and show up in Settings > Keyboard > Custom shortcuts.
+- **Hotkeys on KDE Plasma:** registered with KDE's own shortcut service, listed as "Lemma" in System Settings > Shortcuts, and released when you quit Lemma. `config.json` decides the keys (a change made in System Settings is replaced at the next start). A key KDE already uses is left alone and noted in `hotkeys.log`; on a stock Plasma expect this for Ctrl+Alt+L (lock screen; Lemma's Next) and, with Konsole installed, Ctrl+Alt+T (terminal; Lemma's Theme). To use another key, add for example `"hotkeys": { "next": "Ctrl+Alt+;" }` to `config.json`.
+- Other desktops: no hotkeys.
 - **Start at login:** `~/.config/autostart/lemma.desktop`.
-- **Updates:** "Check for updates" opens the release page (install the new `.deb` by hand).
-- **yt-dlp:** the standalone `yt-dlp_linux` build is downloaded to `~/.local/share/lemma/tools/yt-dlp` and checked against the release checksums.
+- **Updates:** "Check for updates" opens the release page (install the new package by hand).
+- **Settings and logs:** `~/.config/lemma`.
+- **yt-dlp:** the standalone `yt-dlp_linux` build is downloaded to `~/.config/lemma/tools/yt-dlp` and checked against the release checksums.
 - Not detected on Linux: full-screen apps (the island stays on top).
 
 ## Crashes

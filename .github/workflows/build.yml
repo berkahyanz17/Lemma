@@ -93,8 +93,9 @@ jobs:
           done
           echo "kept $KEEP"
 
-  # Debian/Ubuntu package (Update 38). Runs after the Windows job so the release already exists
-  # and the older releases are already pruned; it adds its files to the same tag.
+  # Linux packages: .deb (Update 38), .rpm and the Arch PKGBUILD (Update 47). Runs after the
+  # Windows job so the release already exists and the older releases are already pruned; it adds
+  # its files to the same tag.
   linux:
     needs: windows
     runs-on: ubuntu-22.04
@@ -110,7 +111,7 @@ jobs:
       - name: Install system libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libgtk-layer-shell-dev librsvg2-dev libssl-dev libxdo-dev patchelf
       - name: Work out the version
         id: ver
         run: |
@@ -120,16 +121,24 @@ jobs:
           node -e "const fs=require('fs');const p='src-tauri/tauri.conf.json';const c=JSON.parse(fs.readFileSync(p,'utf8'));c.version=process.argv[1];fs.writeFileSync(p,JSON.stringify(c,null,2)+'\n')" "$V"
           sed -i "0,/^version = .*/s//version = \"$V\"/" src-tauri/Cargo.toml
       - run: npm ci
-      - run: npx tauri build --bundles deb
+      - run: npx tauri build --bundles deb,rpm
       - name: Collect the files to publish
         run: |
           mkdir -p release-files
           DEB="$(ls src-tauri/target/release/bundle/deb/*.deb | head -n 1)"
           cp "$DEB" "release-files/Lemma_${{ steps.ver.outputs.version }}_amd64.deb"
           cp "$DEB" release-files/Lemma-latest.deb
+          RPM="$(ls src-tauri/target/release/bundle/rpm/*.rpm | head -n 1)"
+          cp "$RPM" "release-files/Lemma_${{ steps.ver.outputs.version }}_x86_64.rpm"
+          cp "$RPM" release-files/Lemma-latest.rpm
+          SHA="$(sha256sum "release-files/Lemma_${{ steps.ver.outputs.version }}_amd64.deb" | cut -d' ' -f1)"
+          sed -e "s/@VERSION@/${{ steps.ver.outputs.version }}/g" -e "s/@SHA256@/$SHA/g" packaging/arch/PKGBUILD > release-files/PKGBUILD
           ls -l release-files
       - name: Publish to the release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.version }}
-          files: release-files/*.deb
+          files: |
+            release-files/*.deb
+            release-files/*.rpm
+            release-files/PKGBUILD

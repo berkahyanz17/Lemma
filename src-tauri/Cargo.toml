@@ -46,6 +46,9 @@ windows = { version = "0.61", features = [
 # Linux (Update 38): MPRIS (the media players on the session bus) over D-Bus. Pure Rust, blocking API.
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5"
+# Native Wayland (Update 49). `gtk` is already Tauri's.
+gtk = "0.18"
+gtk-layer-shell = { version = "0.8", features = ["v0_6"] }
 
 [profile.release]
 opt-level = "s"

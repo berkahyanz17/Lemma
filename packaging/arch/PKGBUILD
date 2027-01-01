@@ -1,0 +1,21 @@
+# Template: the release workflow fills in @VERSION@ and @SHA256@ and attaches the result to the
+# release. Arch users download that file, not this one (see README "Linux").
+pkgname=lemma-bin
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc="Dynamic-island style media overlay"
+arch=('x86_64')
+url="https://github.com/berkahyanz17/Lemma"
+license=('custom')
+depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'gtk-layer-shell' 'libpulse' 'zenity' 'xdg-utils')
+provides=('lemma')
+conflicts=('lemma')
+options=('!strip' '!debug')
+_deb="Lemma_${pkgver}_amd64.deb"
+source=("$_deb::$url/releases/download/v${pkgver}/$_deb")
+noextract=("$_deb")
+sha256sums=('@SHA256@')
+
+package() {
+  bsdtar -xOf "$srcdir/$_deb" 'data.tar.*' | bsdtar -xf - -C "$pkgdir"
+}

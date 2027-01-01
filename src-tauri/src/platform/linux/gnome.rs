@@ -1,4 +1,4 @@
-//! Global hotkeys on Linux, through GNOME's own custom shortcuts (std only, no extra crate, works
+//! Global hotkeys on GNOME (KDE has `kde.rs`), through GNOME's own custom shortcuts (std only, no extra crate, works
 //! on Wayland as well as X11): for every Lemma hotkey a custom keybinding is written with
 //! `gsettings`, whose command is `lemma --hotkey <number>`. That command finds the running Lemma
 //! through its loopback port and sends the number (`shell::startup::serve`), and `next()` below
@@ -190,6 +190,11 @@ pub fn next() -> Option<i32> {
             crate::shell::log::write(crate::shell::log::Log::Hotkeys, &format!("hotkeys: {e}"));
         }
     });
+    wait()
+}
+
+/// Wait for the next number pushed, by a `--hotkey` call or by `kde.rs`.
+pub fn wait() -> Option<i32> {
     channel_pair().1.lock().ok()?.recv().ok()
 }
 

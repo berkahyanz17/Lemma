@@ -294,7 +294,7 @@ fn why_missed(
     let file = match track {
         Some((_, _, Some(p))) => {
             let path = p.to_string_lossy().to_string();
-            if lmkstore::has(dir, &path) {
+            if lmkstore::Known::load(dir).has(&path) {
                 format!("the playing file is learned ({path})")
             } else {
                 format!("the playing file is NOT learned ({path})")

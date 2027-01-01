@@ -81,18 +81,42 @@ pub fn set_focusable(window: WebviewWindow, state: State<'_, OverlayState>, on: 
     if let Ok(hwnd) = window.hwnd() {
         crate::platform::win::win32::set_focusable(hwnd.0 as isize, on);
     }
+    #[cfg(target_os = "linux")]
+    on_layer(window.app_handle(), move |w| {
+        crate::platform::linux::layer::set_keyboard(w, on)
+    });
     if on {
         let _ = window.set_focus();
     }
 }
 
+/// Run GTK work on the island's window, on the main thread, when it is a layer-shell surface.
+#[cfg(target_os = "linux")]
+fn on_layer(app: &AppHandle, work: impl FnOnce(&gtk::ApplicationWindow) + Send + 'static) {
+    if !crate::platform::linux::layer::active() {
+        return;
+    }
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let _ = app.run_on_main_thread(move || {
+        if let Ok(w) = window.gtk_window() {
+            work(&w);
+        }
+    });
+}
+
+/// Every way of quitting goes through here: put back what Lemma changed, then leave.
+fn quit_now(app: &AppHandle) {
+    crate::sleep::sleeprun::restore_now(app);
+    crate::platform::release_hotkeys();
+    app.exit(0)
+}
+
 /// The × button in the expanded view.
 #[tauri::command]
 pub fn quit_app(app: AppHandle) {
-    {
-        crate::sleep::sleeprun::restore_now(&app);
-        app.exit(0)
-    };
+    quit_now(&app);
 }
 
 #[tauri::command]
@@ -126,9 +150,25 @@ pub fn setup(app: &tauri::App) -> tauri::Result<()> {
     }
 
     // Start fully click-through; the watcher thread opens it up over the pill.
+    #[cfg(windows)]
     let _ = window.set_ignore_cursor_events(true);
+    // Native Wayland: this has to happen before the window is first shown.
+    #[cfg(target_os = "linux")]
+    let layered = window
+        .gtk_window()
+        .is_ok_and(|w| crate::platform::linux::layer::init(&w, CANVAS_W as i32, CANVAS_H as i32));
+    #[cfg(not(target_os = "linux"))]
+    let layered = false;
     place(app.handle(), &window);
     let _ = window.show();
+    // On Linux only after `show`: before it there is no GTK window yet and tao panics.
+    // A layer surface gets its input area from the watcher instead.
+    #[cfg(not(windows))]
+    if !layered {
+        let _ = window.set_ignore_cursor_events(true);
+    }
+    #[cfg(windows)]
+    let _ = layered;
 
     crate::shell::startup::migrate_autostart();
     build_tray(app)?;
@@ -154,6 +194,28 @@ pub fn target_monitor(app: &AppHandle) -> Option<tauri::Monitor> {
 /// edge (the UI keeps the pills a margin away from it).
 fn place(app: &AppHandle, window: &WebviewWindow) {
     let config = app.state::<Settings>().get();
+    // A layer surface is not moved: it is anchored to edges of an output.
+    #[cfg(target_os = "linux")]
+    if crate::platform::linux::layer::active() {
+        let side = match config.align {
+            settings::Align::Left => -1,
+            settings::Align::Right => 1,
+            _ => 0,
+        };
+        // Without a chosen monitor the compositor picks one.
+        let origin = config
+            .monitor
+            .as_ref()
+            .and_then(|_| target_monitor(app))
+            .map(|m| (m.position().x, m.position().y));
+        on_layer(app, move |w| {
+            crate::platform::linux::layer::set_side(w, side);
+            if let Some(origin) = origin {
+                crate::platform::linux::layer::set_monitor(w, origin);
+            }
+        });
+        return;
+    }
     // The monitor chosen in the tray, or the primary one (also when the chosen one is unplugged).
     let chosen = config.monitor.as_ref().and_then(|name| {
         window
@@ -230,6 +292,8 @@ fn spawn_watcher(app: AppHandle, window: WebviewWindow) {
             let mut was_over = false;
             let mut visible = true;
             let mut fullscreen = false;
+            #[cfg(target_os = "linux")]
+            let mut input: Option<Vec<(i32, i32, i32, i32)>> = None;
             let mut last_place = Instant::now();
             let mut last_fs = Instant::now()
                 .checked_sub(FULLSCREEN_CHECK_EVERY)
@@ -257,6 +321,34 @@ fn spawn_watcher(app: AppHandle, window: WebviewWindow) {
                     } else {
                         window.hide()
                     };
+                    // A surface that comes back needs its input area again.
+                    #[cfg(target_os = "linux")]
+                    {
+                        input = None;
+                        crate::platform::linux::layer::forget_pointer();
+                    }
+                }
+
+                #[cfg(target_os = "linux")]
+                if visible && crate::platform::linux::layer::active() {
+                    use crate::platform::linux::layer;
+                    let hit = state.hit.lock().map(|r| r.clone()).unwrap_or_default();
+                    let area = layer::input_area(
+                        &hit,
+                        state.click_through.load(Ordering::Relaxed),
+                        state.panel_open.load(Ordering::Relaxed),
+                        (CANVAS_W as i32, CANVAS_H as i32),
+                    );
+                    if input.as_ref() != Some(&area) {
+                        input = Some(area.clone());
+                        on_layer(&app, move |w| layer::set_input(w, &area));
+                    }
+                    if layer::over() != was_over {
+                        was_over = !was_over;
+                        let _ = app.emit("lemma://over", was_over);
+                    }
+                    std::thread::sleep(if was_over { ACTIVE_TICK } else { FAR_TICK });
+                    continue;
                 }
 
                 if visible {
@@ -750,10 +842,7 @@ pub fn run_action(app: &AppHandle, action: Action) {
                 })
                 .unwrap_or(true);
             if confirmed {
-                {
-                    crate::sleep::sleeprun::restore_now(app);
-                    app.exit(0)
-                };
+                quit_now(app);
             } else {
                 state.user_hidden.store(false, Ordering::Relaxed);
                 let _ = app.emit("lemma://hotkey", "quit-armed");
@@ -1033,10 +1122,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                         crate::shell::startup::open_folder(&dir);
                     }
                 }
-                "quit" => {
-                    crate::sleep::sleeprun::restore_now(app);
-                    app.exit(0)
-                }
+                "quit" => quit_now(app),
                 _ => {}
             }
         });

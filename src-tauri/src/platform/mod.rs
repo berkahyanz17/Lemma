@@ -40,20 +40,27 @@ pub fn fullscreen_app_running() -> bool {
     }
 }
 
-/// Register a global hotkey (modifier bits and virtual key as in `hotkeys`). On Linux they are
-/// queued and written to GNOME's shortcut settings by the first `next_hotkey()`.
-pub fn register_hotkey(id: i32, mods: u32, vk: u32) -> Result<(), String> {
+/// Register a global hotkey (modifier bits and virtual key as in `hotkeys`; `action` is its name
+/// in `config.json`). KDE takes it at once; for GNOME they are queued and written to its shortcut
+/// settings by the first `next_hotkey()`.
+pub fn register_hotkey(id: i32, action: &str, mods: u32, vk: u32) -> Result<(), String> {
     #[cfg(windows)]
     {
+        let _ = action;
         win::win32::register_hotkey(id, mods, vk)
     }
     #[cfg(target_os = "linux")]
     {
-        linux::gnome::register(id, crate::hotkeys::Combo { mods, vk })
+        let combo = crate::hotkeys::Combo { mods, vk };
+        if linux::kde::session_is_kde() {
+            linux::kde::register(id, action, combo)
+        } else {
+            linux::gnome::register(id, combo)
+        }
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
-        let _ = (id, mods, vk);
+        let _ = (id, action, mods, vk);
         Err("global hotkeys are not available on this system".into())
     }
 }
@@ -66,7 +73,13 @@ pub fn next_hotkey() -> Option<i32> {
     }
     #[cfg(target_os = "linux")]
     {
-        linux::gnome::next()
+        if linux::kde::session_is_kde() {
+            static TIDY: std::sync::Once = std::sync::Once::new();
+            TIDY.call_once(linux::kde::forget_unused);
+            linux::gnome::wait()
+        } else {
+            linux::gnome::next()
+        }
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
@@ -80,6 +93,12 @@ pub fn push_hotkey(id: i32) {
     linux::gnome::push(id);
     #[cfg(not(target_os = "linux"))]
     let _ = id;
+}
+
+/// Give registered hotkeys back before quitting (only KDE keeps hold of them otherwise).
+pub fn release_hotkeys() {
+    #[cfg(target_os = "linux")]
+    linux::kde::release();
 }
 
 /// The system master volume as a fraction 0..1.
