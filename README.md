@@ -429,7 +429,7 @@ European layouts Ctrl+Alt is AltGr, which can clash with typing characters; chan
   turns it off). The format (12 or 24 hour) comes from the system language/region of WebView2; if it shows the wrong
   one, tell me and it can be forced.
 - **Clock island in click-through mode.** While click-through is on, the small island stays on screen even when
-  nothing plays or after the pause auto-hide: lemon logo on the left, the time, and the equalizer bars on the right,
+  nothing plays or after the pause auto-hide: the cover on the left (the lemon logo when there is none), the time, and the equalizer bars on the right,
   which rest when nothing is playing. It is only an ornament (it can't be clicked). With click-through off nothing
   changes. Hide it with Show / hide as usual.
 - **Click-through.** Tray > **Click-through (fades when hovered)** (off by default, `"clickThrough": true`). The whole
@@ -579,6 +579,7 @@ Notes:
 - **Update 51 (done): Linux setup forms** fit, and the **video background** plays on Linux.
 - **Update 52 (done): click-through fade** on Linux Wayland, and the island hides while a file window is open.
 - **Update 53 (done): full-screen lyrics** cover the whole screen on Linux Wayland.
+- **Update 54 (done): click-through on Linux Wayland** fades on hover like on Windows, and the small island shows the cover.
 
 **Queue (each needs the owner's go):**
 
@@ -589,7 +590,7 @@ Notes:
 
 Every release has a `.deb`, a `.rpm` and an Arch `PKGBUILD` next to the Windows installer (install lines at the top). Each pulls in WebKitGTK 4.1, the Ayatana AppIndicator library, gtk-layer-shell, `parec`/`pactl`, `zenity` and `xdg-utils`. The `PKGBUILD` installs the release's `.deb` and checks its checksum; old releases are deleted, so download a fresh `PKGBUILD` to upgrade. Its template is `packaging/arch/PKGBUILD`. Only the `.deb` route is meant to be tested first; Fedora and Arch have not been tried on a real system.
 
-- **Session:** on KDE Plasma, Sway and Hyprland under Wayland, Lemma runs natively (layer-shell). On GNOME and X11 it runs on X11/XWayland. If the native island misbehaves, start it with `GDK_BACKEND=x11 lemma`. Natively, any fullscreen window covers the island (the full-screen lyrics too), click-through mode keeps the islands half see-through instead of fading on hover, and Sway and Hyprland have no hotkeys. GNOME does the same for click-through.
+- **Session:** on KDE Plasma, Sway and Hyprland under Wayland, Lemma runs natively (layer-shell). On GNOME and X11 it runs on X11/XWayland. If the native island misbehaves, start it with `GDK_BACKEND=x11 lemma`. Natively, any fullscreen window covers the island (the full-screen lyrics too), and Sway and Hyprland have no hotkeys. Click-through fades on hover there and on GNOME too (Update 54, experimental).
 - **Media:** every MPRIS player on the session bus (Spotify, Firefox, Chromium, Rhythmbox, mpv with mpris...) appears like a Windows session, with shuffle, repeat and seek. VLC is read through its HTTP interface as on Windows (MPRIS VLC is skipped).
 - **Equalizer and Identify:** `parec` on the default output's monitor. Volume keys and the wheel use `pactl`.
 - **Tray:** KDE Plasma shows it as is. GNOME has no tray by default: install the "AppIndicator and KStatusNotifierItem Support" extension.

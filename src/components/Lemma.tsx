@@ -145,9 +145,10 @@ export default function Lemma() {
 
   // In click-through mode hovering only fades the island; it never opens it (you can't click it anyway).
   const hovering = hover && !settings.clickThrough;
-  // Linux Wayland: no hover while click-through, so the islands stay dimmed instead.
-  const [steadyFade, setSteadyFade] = useState(false);
-  useEffect(() => void call<boolean>("steady_fade").then((v) => setSteadyFade(v === true)), []);
+  // Linux Wayland: the native side says when to fade in click-through mode. Once it has spoken, the page's
+  // own hover is ignored: emptying the input area leaves the page thinking the pointer never left.
+  const [dimmed, setDimmed] = useState<boolean | null>(null);
+  useEffect(() => on<boolean>("lemma://dim", setDimmed), []);
   const clock = useClock(settings.clock);
   const sleepLeft = useSleep();
 
@@ -279,7 +280,7 @@ export default function Lemma() {
         borderRadius: box.r,
         scale: hiddenAway ? 0.9 : role && first ? (role === "in" ? 1.06 : 0.94) : p.scale,
         rotate: hiddenAway ? 0 : p.rotate,
-        opacity: hiddenAway ? 0 : (role === "out" && first ? 0.7 : p.opacity) * (settings.clickThrough && (hover || (steadyFade && !setup.open)) ? 0.5 : 1),
+        opacity: hiddenAway ? 0 : (role === "out" && first ? 0.7 : p.opacity) * (settings.clickThrough && (dimmed ?? hover) ? 0.5 : 1),
       },
       zIndex: hiddenAway ? 0 : role && first ? (role === "in" ? 40 : 5) : p.z,
       transition: { default: { ...SPRING, delay: role === "out" ? 0.04 : 0 }, opacity: { duration: 0.2 } },

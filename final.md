@@ -1,4 +1,4 @@
-# Lemma: current state (v0.53)
+# Lemma: current state (v0.54)
 
 Windows "dynamic island" media overlay. Tauri 2 (Rust + WebView2), React 19 + TypeScript + Vite + Motion.
 Repo: github.com/berkahyanz17/Lemma. CI publishes a release on every push to `main` (version = `VERSION` + run number).
@@ -27,6 +27,7 @@ Repo: github.com/berkahyanz17/Lemma. CI publishes a release on every push to `ma
 - Tools island (v0.32): the Identify island is now `components/ToolsPanel.tsx` (icon buttons in three rows plus a caption line with the hovered button's name and hotkey); small version (190x62) when another island has the centre, click brings it. New commands `action_run(key)` (any hotkey action) and `tools_run(id)` (name-file, save-now, update); VLC Stop (`Cmd::Stop`, `Action::Stop` Ctrl+Alt+X, tray row only).
 - Mini games (v0.31): Games island (replaces the Up next island; `queueIsland` key kept) with Lemonash, Flymon, Mack, Zest (`lib/games/*`, `components/GameHost.tsx`, `islands/GamesIsland.tsx`); `Lemma.tsx` split into `lib/mode.ts`, `hooks/{useHover,useFlash,useSetupPanel,useVolumeUi}.ts`, `components/{Layer,Expanded}.tsx`, `components/islands/*`; `run_action` emits `lemma://hotkey` "any" (pauses a game).
 - Click-through: the small island stays on as an ornament (lemon, time, resting bars) (v0.30).
+- Click-through on Linux Wayland fades on hover (experimental), and the small island shows the cover (v0.54).
 - Full-screen lyrics follow the theme; web-player covers are searched (title tidied by `cover/clean.rs`), lemon fallback, Ctrl+Alt+R retries (v0.29).
 - Other players (v0.28): stable keys (`app#n`), part of the arrangement, the centre player is switched to (`media_focus(kind, key)`); Identify island uses the lemon icon (`src/assets/lemma-lemon.png`).
 - Identify (v0.27): AudD removed; the clip is fingerprinted on the PC and AcoustID gets only the fingerprint (experiment, results in identify.log). Island from v0.24: tap/hold, on-demand WASAPI loopback, tray Identify song and Identify setup..., Download? after a match, Ctrl+Alt+I cycles both island toggles.
@@ -46,7 +47,7 @@ Repo: github.com/berkahyanz17/Lemma. CI publishes a release on every push to `ma
 22 stricter lyrics/cover matching + "Fix this song" + tags in saved m4a.
 
 ## Verified here (Linux sandbox)
-Frontend builds (`npm run build`), 298 Rust logic tests pass in a scratch crate (under `dbus-run-session`), rustfmt syntax check, browser screenshots with a fake Tauri bridge, Node tests for colour and scroll maths.
+Frontend builds (`npm run build`), 299 Rust logic tests pass in a scratch crate (under `dbus-run-session`), rustfmt syntax check, browser screenshots with a fake Tauri bridge, Node tests for colour and scroll maths.
 
 ## Not verified (needs your Windows build)
 Everything Windows-only, and behaviour on a real Linux desktop (the Linux app does compile and package in the sandbox since Update 47); also `IsPlaybackRateEnabled`, the asset protocol of Update 44, the `.deb` CI job): creating the full-screen window and its monitor placement, Esc focus, tray rows,

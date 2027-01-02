@@ -52,7 +52,7 @@ export interface MainIslandProps {
 export function MainIsland({ look, mode, media, art, settings, clock, sleepLeft, lyric, flash, setFlash, setup, vlcLink, toggles, volume, setOver, onBring }: MainIslandProps) {
   const { state, toggle, next, prev, seek } = media;
   const controls = { toggle, next, prev, seek };
-  // Click-through: the small island stays on as a quiet ornament (lemon, time, bars that rest when nothing plays).
+  // Click-through: the small island stays on as a quiet ornament (cover or lemon, time, bars that rest when nothing plays).
   const ornament = settings.clickThrough;
   const status = ornament ? <Equalizer playing={state.active && state.playing} /> : state.playing ? <Equalizer playing /> : <PauseGlyph />;
   const openSetup = () => setup.openSetup();
@@ -94,7 +94,7 @@ export function MainIsland({ look, mode, media, art, settings, clock, sleepLeft,
 
       <Layer show={mode === "compact"} w={SIZE.compact.w} h={SIZE.compact.h}>
         <div className="row compact">
-          <Art src={ornament ? LEMON : art} size={24} radius={8} />
+          <Art src={ornament ? (state.active && art) || LEMON : art} size={24} radius={8} />
           {(settings.clock || sleepLeft !== null) && (
             <span className="clock">
               {settings.clock && clock}

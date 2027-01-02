@@ -34,6 +34,37 @@ pub fn is_gnome_wayland(desktop: &str, wayland: bool) -> bool {
     wayland && desktop.split(':').any(|d| d.eq_ignore_ascii_case("gnome"))
 }
 
+/// The whole canvas except the islands: the input area while the pointer rests on an island in
+/// click-through mode. Clicks on the island pass through, and moving off it is noticed at once, which
+/// needs no timer and no second look (Update 54: Wayland only tells where the pointer is when it moves).
+pub fn around(islands: &[(i32, i32, i32, i32)], size: (i32, i32)) -> Vec<(i32, i32, i32, i32)> {
+    let mut free = vec![(0, 0, size.0, size.1)];
+    for &(hx, hy, hw, hh) in islands {
+        let (hr, hb) = (hx + hw, hy + hh);
+        let mut left = Vec::new();
+        for (x, y, w, h) in free {
+            let (r, b) = (x + w, y + h);
+            if hx >= r || hr <= x || hy >= b || hb <= y {
+                left.push((x, y, w, h));
+                continue;
+            }
+            let (top, bottom) = (y.max(hy), b.min(hb));
+            for (px, py, pr, pb) in [
+                (x, y, r, top),
+                (x, bottom, r, b),
+                (x, top, hx, bottom),
+                (hr, top, r, bottom),
+            ] {
+                if pr > px && pb > py {
+                    left.push((px, py, pr - px, pb - py));
+                }
+            }
+        }
+        free = left;
+    }
+    free
+}
+
 /// The areas `(x, y, width, height)` that take the mouse, in window coordinates.
 pub fn input_area(
     rects: &[Rect],
@@ -158,6 +189,15 @@ pub fn set_keyboard(window: &gtk::ApplicationWindow, on: bool) {
     });
 }
 
+/// GNOME only: mutter doesn't look again at what is under the pointer when just the input area
+/// changes, so clicks into a new gap go nowhere. A change of size makes it look: one pixel taller
+/// while dimmed, and back.
+pub fn look_again(window: &gtk::ApplicationWindow, width: i32, height: i32, dimmed: bool) {
+    let height = height + i32::from(dimmed);
+    window.set_size_request(width, height);
+    window.resize(width, height);
+}
+
 pub fn forget_pointer() {
     OVER.store(false, Ordering::Relaxed);
 }
@@ -183,6 +223,23 @@ mod tests {
         assert!(!is_gnome_wayland("ubuntu:GNOME", false), "an X11 session");
         assert!(!is_gnome_wayland("KDE", true));
         assert!(!is_gnome_wayland("", true));
+    }
+
+    #[test]
+    fn around_is_the_canvas_without_the_islands() {
+        let covers = |a: &[(i32, i32, i32, i32)], px, py| {
+            a.iter()
+                .filter(|&&(x, y, w, h)| px >= x && px < x + w && py >= y && py < y + h)
+                .count()
+        };
+        let islands = [(10, 5, 20, 10), (25, 5, 20, 10), (90, 0, 30, 8)];
+        let area = around(&islands, (100, 50));
+        for px in 0..100 {
+            for py in 0..50 {
+                let on_island = covers(&islands, px, py) > 0;
+                assert_eq!(covers(&area, px, py), usize::from(!on_island), "{px},{py}");
+            }
+        }
     }
 
     #[test]

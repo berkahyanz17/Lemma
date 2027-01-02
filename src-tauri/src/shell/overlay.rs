@@ -67,16 +67,6 @@ impl Drop for OutOfTheWay {
     }
 }
 
-/// True where Lemma can't see the pointer through click-through (Linux Wayland): the UI then keeps
-/// the islands dimmed for as long as click-through mode is on.
-#[tauri::command]
-pub fn steady_fade() -> bool {
-    #[cfg(target_os = "linux")]
-    return crate::platform::linux::layer::follows_pointer();
-    #[cfg(not(target_os = "linux"))]
-    false
-}
-
 /// Time to confirm the quit hotkey.
 const QUIT_CONFIRM: Duration = Duration::from_secs(3);
 
@@ -334,6 +324,10 @@ fn spawn_watcher(app: AppHandle, window: WebviewWindow) {
         .spawn(move || {
             let mut ignoring = true;
             let mut was_over = false;
+            #[cfg(target_os = "linux")]
+            let mut dimmed = false; // click-through, pointer on an island
+            #[cfg(target_os = "linux")]
+            let mut was_dimmed = false;
             let mut visible = true;
             let mut fullscreen = false;
             #[cfg(target_os = "linux")]
@@ -371,6 +365,7 @@ fn spawn_watcher(app: AppHandle, window: WebviewWindow) {
                     #[cfg(target_os = "linux")]
                     {
                         input = None;
+                        dimmed = false;
                         crate::platform::linux::layer::forget_pointer();
                     }
                 }
@@ -379,21 +374,46 @@ fn spawn_watcher(app: AppHandle, window: WebviewWindow) {
                 if visible && crate::platform::linux::layer::follows_pointer() {
                     use crate::platform::linux::layer;
                     let hit = state.hit.lock().map(|r| r.clone()).unwrap_or_default();
-                    let area = layer::input_area(
+                    let panel_open = state.panel_open.load(Ordering::Relaxed);
+                    let click_through = state.click_through.load(Ordering::Relaxed) && !panel_open;
+                    // Click-through: the pointer arriving on an island fades it and lets clicks pass;
+                    // arriving around it (the input area is then everything else) ends that.
+                    let islands = layer::input_area(
                         &hit,
-                        state.click_through.load(Ordering::Relaxed),
-                        state.panel_open.load(Ordering::Relaxed),
+                        false,
+                        panel_open,
                         (CANVAS_W as i32, CANVAS_H as i32),
                     );
+                    if !click_through || islands.is_empty() {
+                        dimmed = false;
+                    } else if layer::over() {
+                        dimmed = !dimmed;
+                        layer::forget_pointer(); // only a new arrival counts
+                    }
+                    let area = if dimmed {
+                        layer::around(&islands, (CANVAS_W as i32, CANVAS_H as i32))
+                    } else {
+                        islands
+                    };
                     if input.as_ref() != Some(&area) {
                         input = Some(area.clone());
                         on_layer(&app, move |w| layer::set_input(w, &area));
                     }
-                    if layer::over() != was_over {
+                    if (layer::over() && !click_through) != was_over {
                         was_over = !was_over;
                         let _ = app.emit("lemma://over", was_over);
                     }
-                    std::thread::sleep(if was_over { ACTIVE_TICK } else { FAR_TICK });
+                    if dimmed != was_dimmed {
+                        was_dimmed = !was_dimmed;
+                        let _ = app.emit("lemma://dim", was_dimmed);
+                        if !layer::active() {
+                            on_layer(&app, move |w| {
+                                layer::look_again(w, CANVAS_W as i32, CANVAS_H as i32, dimmed)
+                            });
+                        }
+                    }
+                    let busy = was_over || was_dimmed;
+                    std::thread::sleep(if busy { ACTIVE_TICK } else { FAR_TICK });
                     continue;
                 }
 
