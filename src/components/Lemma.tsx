@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { call, on } from "../lib/bridge";
 import { hitOf, place } from "../lib/arrange";
-import { CANVAS, LOOK_SIZE, IDENTIFY_SIZE, SIZE, TOP, type Mode } from "../lib/layout";
+import { CANVAS, LOOK_SIZE, IDENTIFY_SIZE, SIZE, TOP, type Mode, setupSize } from "../lib/layout";
 import { GAME_SIZE, type GameId } from "../lib/games";
 import { pickMode } from "../lib/mode";
 import { rateOf } from "../lib/rate";
@@ -145,6 +145,9 @@ export default function Lemma() {
 
   // In click-through mode hovering only fades the island; it never opens it (you can't click it anyway).
   const hovering = hover && !settings.clickThrough;
+  // Linux Wayland: no hover while click-through, so the islands stay dimmed instead.
+  const [steadyFade, setSteadyFade] = useState(false);
+  useEffect(() => void call<boolean>("steady_fade").then((v) => setSteadyFade(v === true)), []);
   const clock = useClock(settings.clock);
   const sleepLeft = useSleep();
 
@@ -218,6 +221,7 @@ export default function Lemma() {
   const list = resultUp && shown.includes("identify") ? ["identify", ...shown.filter((id) => id !== "identify")] : shown;
   const centre = list[0] ?? mainRing;
   const mainMode: Mode = grouped && list.length > 1 && centre !== mainRing ? "mini" : mode;
+  const mainSize = mainMode === "setup" ? setupSize(setup.kind) : SIZE[mainMode];
   const lookBig = centre === "look";
   // The Tools island is big only while it has the centre (and the main island is open); else it is a small button.
   const identifyView_ = identifyIdle === "tools" && !(centre === "identify" && grouped) ? "mini" : identifyIdle;
@@ -226,7 +230,7 @@ export default function Lemma() {
 
   // Where each island goes in the canvas (slot 0 of `list` is the big one in the middle).
   const boxOf = (id: string) =>
-    id === mainRing ? SIZE[mainMode] : id.startsWith("p:") ? SIZE.mini : id === "look" ? (lookBig ? (game ? GAME_SIZE[game] : LOOK_SIZE.big) : LOOK_SIZE.mini) : IDENTIFY_SIZE[identifyView_];
+    id === mainRing ? mainSize : id.startsWith("p:") ? SIZE.mini : id === "look" ? (lookBig ? (game ? GAME_SIZE[game] : LOOK_SIZE.big) : LOOK_SIZE.mini) : IDENTIFY_SIZE[identifyView_];
   const boxes = list.map(boxOf);
   const spots = place(settings.align, boxes);
   const away = { x: (CANVAS.w - SIZE.compact.w) / 2, y: TOP, scale: 1, rotate: 0, z: 0, opacity: 1 };
@@ -275,13 +279,13 @@ export default function Lemma() {
         borderRadius: box.r,
         scale: hiddenAway ? 0.9 : role && first ? (role === "in" ? 1.06 : 0.94) : p.scale,
         rotate: hiddenAway ? 0 : p.rotate,
-        opacity: hiddenAway ? 0 : (role === "out" && first ? 0.7 : p.opacity) * (settings.clickThrough && hover ? 0.5 : 1),
+        opacity: hiddenAway ? 0 : (role === "out" && first ? 0.7 : p.opacity) * (settings.clickThrough && (hover || (steadyFade && !setup.open)) ? 0.5 : 1),
       },
       zIndex: hiddenAway ? 0 : role && first ? (role === "in" ? 40 : 5) : p.z,
       transition: { default: { ...SPRING, delay: role === "out" ? 0.04 : 0 }, opacity: { duration: 0.2 } },
     };
   };
-  const mainLook = lookOf(mainRing, SIZE[mainMode]);
+  const mainLook = lookOf(mainRing, mainSize);
   const lookLook = lookOf("look", boxOf("look"), !list.includes("look"));
   const identifyLook = lookOf("identify", IDENTIFY_SIZE[identifyView_], !list.includes("identify"));
   if (mainMode === "hidden") mainLook.animate.y -= 8;

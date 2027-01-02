@@ -30,6 +30,7 @@ fn allow_file(app: &AppHandle, file: &Path) {
 /// Ask for a video or picture. Returns its path, or None when cancelled or it is not a video or picture.
 #[tauri::command]
 pub async fn bg_pick(app: AppHandle) -> Option<String> {
+    let _away = crate::shell::overlay::out_of_the_way(&app);
     let picked = tauri::async_runtime::spawn_blocking(crate::shell::startup::pick_media)
         .await
         .ok()??;

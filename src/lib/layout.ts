@@ -24,6 +24,12 @@ export const SIZE: Record<Mode, { w: number; h: number; r: number }> = {
   mini: { w: 200, h: 62, r: 24 },
 };
 
+/** The setup island's height by form: the texts differ, and Linux fonts wrap them longer than Windows'. */
+export function setupSize(kind: string): { w: number; h: number; r: number } {
+  const h = kind === "library" ? 272 : kind === "identify" ? 250 : SIZE.setup.h;
+  return { ...SIZE.setup, h };
+}
+
 /** The Tools island: icon buttons and a caption line, a short text, or the match with its cover (and the Download? question). */
 export const IDENTIFY_SIZE = {
   tools: { w: 300, h: 218, r: 28 },

@@ -36,7 +36,8 @@ fn open(app: &AppHandle) -> Result<(), String> {
     let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html#lyrics".into()))
         .title("Lemma lyrics")
         .decorations(false)
-        .resizable(false)
+        // GTK keeps a non-resizable window at its first size, fullscreen or not.
+        .resizable(cfg!(target_os = "linux"))
         .skip_taskbar(true)
         .always_on_top(true)
         .visible(false)

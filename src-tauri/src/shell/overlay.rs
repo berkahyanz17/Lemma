@@ -1,7 +1,7 @@
 //! Overlay window behaviour: pinned top-centre, click-through except over the
 //! pill, hidden while a fullscreen app is running, hideable from the tray.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -42,8 +42,39 @@ pub struct OverlayState {
     click_through: AtomicBool,
     /// A text panel (VLC / library setup) is open and needs the mouse.
     panel_open: AtomicBool,
+    /// Open file and folder windows: the island is hidden while there is one (Linux, Update 52).
+    picking: AtomicUsize,
     /// When the quit hotkey was first pressed; a second press within `QUIT_CONFIRM` quits.
     quit_armed: Mutex<Option<Instant>>,
+}
+
+/// Keep the island out of the way while a file or folder window is open: it floats above normal
+/// windows and would cover that one. Linux only; hold the returned value while the window is open.
+pub(crate) fn out_of_the_way(app: &AppHandle) -> OutOfTheWay {
+    if cfg!(target_os = "linux") {
+        app.state::<OverlayState>().picking.fetch_add(1, Ordering::Relaxed);
+    }
+    OutOfTheWay(app.clone())
+}
+
+pub(crate) struct OutOfTheWay(AppHandle);
+
+impl Drop for OutOfTheWay {
+    fn drop(&mut self) {
+        if cfg!(target_os = "linux") {
+            self.0.state::<OverlayState>().picking.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+}
+
+/// True where Lemma can't see the pointer through click-through (Linux Wayland): the UI then keeps
+/// the islands dimmed for as long as click-through mode is on.
+#[tauri::command]
+pub fn steady_fade() -> bool {
+    #[cfg(target_os = "linux")]
+    return crate::platform::linux::layer::follows_pointer();
+    #[cfg(not(target_os = "linux"))]
+    false
 }
 
 /// Time to confirm the quit hotkey.
@@ -326,7 +357,9 @@ fn spawn_watcher(app: AppHandle, window: WebviewWindow) {
                     fullscreen = crate::platform::fullscreen_app_running();
                 }
 
-                let want_visible = !fullscreen && !state.user_hidden.load(Ordering::Relaxed);
+                let want_visible = !fullscreen
+                    && !state.user_hidden.load(Ordering::Relaxed)
+                    && state.picking.load(Ordering::Relaxed) == 0;
                 if want_visible != visible {
                     visible = want_visible;
                     let _ = if visible {
@@ -636,7 +669,10 @@ pub fn action_run(app: AppHandle, key: String) {
 fn playlist_from_folder(app: &AppHandle) {
     use crate::library::playlist;
     use crate::shell::log::{write, Log};
-    let Some(dir) = crate::shell::startup::pick_folder() else {
+    let away = out_of_the_way(app);
+    let picked = crate::shell::startup::pick_folder();
+    drop(away);
+    let Some(dir) = picked else {
         return;
     };
     let songs = playlist::scan(&dir, 3000);

@@ -1,4 +1,4 @@
-# Lemma: current state (v0.50)
+# Lemma: current state (v0.53)
 
 Windows "dynamic island" media overlay. Tauri 2 (Rust + WebView2), React 19 + TypeScript + Vite + Motion.
 Repo: github.com/berkahyanz17/Lemma. CI publishes a release on every push to `main` (version = `VERSION` + run number).

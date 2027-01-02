@@ -8,6 +8,7 @@ arch=('x86_64')
 url="https://github.com/berkahyanz17/Lemma"
 license=('custom')
 depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'gtk-layer-shell' 'libpulse' 'zenity' 'xdg-utils')
+optdepends=('gst-libav: MP4 video backgrounds' 'gst-plugins-good: video backgrounds')
 provides=('lemma')
 conflicts=('lemma')
 options=('!strip' '!debug')

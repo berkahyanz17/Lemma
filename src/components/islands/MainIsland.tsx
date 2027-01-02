@@ -6,7 +6,7 @@ import { FixSong } from "../FixSong";
 import { IdentifySetup } from "../IdentifySetup";
 import { LibrarySetup } from "../LibrarySetup";
 import { VlcSetup } from "../VlcSetup";
-import { SIZE, type Mode } from "../../lib/layout";
+import { setupSize, SIZE, type Mode } from "../../lib/layout";
 import { LEMON } from "../../lib/web";
 import { sleepLabel } from "../../hooks/useSleep";
 import type { Flash } from "../../hooks/useFlash";
@@ -168,7 +168,7 @@ export function MainIsland({ look, mode, media, art, settings, clock, sleepLeft,
         )}
       </Layer>
 
-      <Layer show={mode === "setup"} w={SIZE.setup.w} h={SIZE.setup.h}>
+      <Layer show={mode === "setup"} w={SIZE.setup.w} h={setupSize(setup.kind).h}>
         {setup.open && setup.kind === "library" ? <LibrarySetup onClose={setup.close} /> : null}
         {setup.open && setup.kind === "vlc" ? <VlcSetup link={vlcLink} onClose={setup.close} /> : null}
         {setup.open && setup.kind === "identify" ? <IdentifySetup onClose={setup.close} /> : null}

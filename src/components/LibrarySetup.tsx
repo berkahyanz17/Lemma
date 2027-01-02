@@ -2,6 +2,9 @@ import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 import { call } from "../lib/bridge";
 import type { LibraryInfo } from "../lib/types";
 
+const WINDOWS = navigator.userAgent.includes("Windows");
+const SEP = WINDOWS ? "\\" : "/";
+
 /** Where Lemma keeps downloaded lyrics and covers: asked on first launch, changeable from the tray. */
 export function LibrarySetup({ onClose }: { onClose: () => void }) {
   const [info, setInfo] = useState<LibraryInfo | null>(null);
@@ -51,7 +54,7 @@ export function LibrarySetup({ onClose }: { onClose: () => void }) {
     : unreachable
       ? "That folder isn't reachable right now (is the drive plugged in?)."
       : target
-        ? `Lyrics and covers will be saved in ${target}\\Lemmabase`
+        ? `Lyrics and covers will be saved in ${target}${SEP}Lemmabase`
         : "";
 
   return (
@@ -74,7 +77,7 @@ export function LibrarySetup({ onClose }: { onClose: () => void }) {
           <input
             value={path}
             spellCheck={false}
-            placeholder="E:\Music"
+            placeholder={WINDOWS ? "E:\\Music" : "/home/you/Music"}
             onChange={(e) => {
               setPath(e.target.value);
               setProblem("");

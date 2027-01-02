@@ -103,6 +103,7 @@ pub fn run() {
             cover::coverwork::get_cover,
             shell::crash::log_ui_error,
             shell::overlay::get_settings,
+            shell::overlay::steady_fade,
             shell::overlay::quit_app,
             hotkeys::commands::get_hotkeys,
             fullscreen::toggle_full_lyrics,
